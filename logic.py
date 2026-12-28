@@ -1,0 +1,201 @@
+import datetime as dt
+import pandas as pd
+import db
+
+# key: (label, kind, fund, group)
+CATS = {
+ 'members': ('اشتراك عضو', 'in', 'farm', 'دخل تشغيلي'),
+ 'rent': ('إيجار سكن المزرعة', 'in', 'farm', 'دخل تشغيلي'),
+ 'gas': ('إيجار محل الغاز', 'in', 'farm', 'دخل تشغيلي'),
+ 'grass': ('دخل الحشيش', 'in', 'farm', 'دخل تشغيلي'),
+ 'water': ('إيجار ماء العزب', 'in', 'farm', 'دخل تشغيلي'),
+ 'ford_in': ('قسط فورد من الوالد', 'in', 'farm', 'دخل تشغيلي'),
+ 'refund': ('مستردات وتعويض مساهمات', 'in', 'farm', 'دخل تشغيلي'),
+ 'misc': ('دخل متفرق', 'in', 'farm', 'دخل تشغيلي'),
+ 'interest': ('فوائد بنكية', 'in', 'farm', 'دخل تشغيلي'),
+ 'cow_in': ('بيع أبقار (رأس مال)', 'in', 'cow', 'أبقار'),
+ 'refund_proj': ('مسترد لصندوق المشاريع', 'in', 'projects', 'مشاريع'),
+ 'pass_in': ('تمرير / أمانة (ليس دخلاً)', 'in', 'farm', 'تمرير'),
+ 'wage': ('رواتب العمال', 'out', 'farm', 'ثوابت'),
+ 'mom': ('راتب الوالدة', 'out', 'farm', 'ثوابت'),
+ 'jam': ('قسط الجمعية المالية', 'out', 'farm', 'ثوابت'),
+ 'mg': ('قسط MG', 'out', 'farm', 'ثوابت'),
+ 'ford': ('قسط فورد', 'out', 'farm', 'ثوابت'),
+ 'elec': ('كهرباء المزرعة', 'out', 'farm', 'ثوابت'),
+ 'farm': ('مصاريف المزرعة', 'out', 'farm', 'مزرعة'),
+ 'wh': ('سكن العمال', 'out', 'farm', 'مزرعة'),
+ 'small': ('مبالغ صغيرة', 'out', 'farm', 'مزرعة'),
+ 'unk': ('غير محدد', 'out', 'farm', 'مزرعة'),
+ 'home': ('دعم البيت / الوالد', 'out', 'home', 'بيت وخيرية'),
+ 'event': ('مناسبة عائلية', 'out', 'home', 'بيت وخيرية'),
+ 'char': ('مساعدات وخيرية', 'out', 'charity', 'بيت وخيرية'),
+ 'gh': ('مشروع البيت المحمي', 'out', 'projects', 'مشاريع'),
+ 'mango': ('مشروع المانجو', 'out', 'projects', 'مشاريع'),
+ 'sup': ('إشراف وتدريب العمال', 'out', 'projects', 'مشاريع'),
+ 'cow_out': ('مشروع الأبقار (أعلاف وفحص)', 'out', 'cow', 'أبقار'),
+ 'pass_out': ('تمرير / اكتتاب (ليس مصروفاً)', 'out', 'farm', 'تمرير'),
+}
+FUNDS = {'farm': 'صندوق المزرعة', 'home': 'صندوق البيت', 'charity': 'صندوق الخيرية', 'projects': 'صندوق المشاريع', 'emergency': 'صندوق الطوارئ', 'cow': 'صندوق الأبقار'}
+MON = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
+def mlabel(ym): y, m = ym.split('-'); return f'{MON[int(m)-1]} {y}'
+def cat_label(k): return CATS.get(k, (k,))[0]
+def months_between(a, b):
+    return [str(p) for p in pd.period_range(a, b, freq='M')]
+def cur_month(today=None): return (today or dt.date.today()).strftime('%Y-%m')
+def n3(x): return f'{x:,.3f}'.rstrip('0').rstrip('.') if abs(x) % 1 else f'{x:,.0f}'
+def n1(x): return f'{x:,.1f}'
+
+DEFAULTS = {'home_alloc': 50, 'charity_alloc': 20, 'fund_base_date': '2026-03-01',
+            'fund_base': {'home': 161, 'charity': 140, 'projects': 7010, 'emergency': 3000, 'cow': 0, 'farm': 711.5},
+            'opening_bank': 11783.039, 'reminder_days': '1,10,20'}
+def S(k): return db.get_setting(k, DEFAULTS.get(k))
+
+def signed(df):
+    d = df.copy()
+    d['fund'] = d['category'].map(lambda c: CATS.get(c, ('', '', 'farm'))[2])
+    d['eff'] = d.apply(lambda r: r['amount'] if r['kind'] == 'in' else -r['amount'], axis=1)
+    return d
+
+def bank_balance(tx=None):
+    tx = db.txns() if tx is None else tx
+    return float(S('opening_bank') + tx.loc[tx.kind == 'in', 'amount'].sum() - tx.loc[tx.kind == 'out', 'amount'].sum())
+
+def funds(tx=None, today=None):
+    tx = db.txns() if tx is None else tx
+    base = S('fund_base'); bd = S('fund_base_date')
+    d = signed(tx); d = d[d.tdate >= bd]
+    mv = d.groupby('fund')['eff'].sum().to_dict()
+    n = len(months_between(bd[:7], cur_month(today)))
+    f = {'home': base['home'] + mv.get('home', 0) + n * S('home_alloc'),
+         'charity': base['charity'] + mv.get('charity', 0) + n * S('charity_alloc'),
+         'projects': base['projects'] + mv.get('projects', 0),
+         'cow': base['cow'] + mv.get('cow', 0),
+         'farm': base['farm'] + mv.get('farm', 0) - n * (S('home_alloc') + S('charity_alloc'))}
+    f['emergency_base'] = base['emergency']
+    f['covered'] = max(0.0, -f['farm'])
+    f['emergency'] = base['emergency'] - f['covered']
+    f['bank'] = bank_balance(tx)
+    f['alloc_months'] = n
+    return {k: round(v, 3) for k, v in f.items()}
+
+def farm_monthly(tx=None):
+    tx = db.txns() if tx is None else tx
+    bd = S('fund_base_date'); d = signed(tx); d = d[(d.tdate >= bd) & (d.fund == 'farm')].copy()
+    d['ym'] = d.tdate.str[:7]; d['grp'] = d.category.map(lambda c: CATS[c][3])
+    rows = []
+    run = S('fund_base')['farm']
+    for ym in months_between(bd[:7], cur_month()):
+        x = d[d.ym == ym]
+        inc = x[(x.kind == 'in') & (x.grp == 'دخل تشغيلي')].amount.sum()
+        out = x[(x.kind == 'out') & (x.grp != 'تمرير')].amount.sum() + S('home_alloc') + S('charity_alloc')
+        pas = x[(x.grp == 'تمرير')].eff.sum()
+        run += inc - out + pas
+        rows.append({'ym': ym, 'income': inc, 'outflow': out, 'pass': pas, 'balance': run})
+    return pd.DataFrame(rows)
+
+# ---------- members
+def member_status(as_of=None, tx=None, mem=None):
+    tx = db.txns() if tx is None else tx; mem = db.members() if mem is None else mem
+    as_of = as_of or cur_month()
+    pay = tx[tx.category == 'members'].groupby('member')['amount'].sum().to_dict()
+    rows = []
+    for m in mem.itertuples():
+        em = m.end_month if isinstance(m.end_month, str) and m.end_month else None
+        end = min(em or as_of, as_of)
+        nm = len(months_between(m.start_month, end)) if m.start_month <= end else 0
+        due = m.monthly * nm; paid = pay.get(m.name, 0.0) + m.opening_credit
+        rows.append({'name': m.name, 'monthly': m.monthly, 'months': nm, 'due': due, 'paid': paid, 'balance': paid - due,
+                     'hist2025': m.hist2025, 'total': paid + m.hist2025, 'phone': m.phone if isinstance(m.phone, str) else '', 'active': (em is None) or (em >= as_of)})
+    return pd.DataFrame(rows)
+
+def member_matrix(year, tx=None):
+    tx = db.txns() if tx is None else tx
+    d = tx[(tx.category == 'members') & (tx.tdate.str[:4] == str(year))].copy(); d['m'] = d.tdate.str[5:7].astype(int)
+    return d.pivot_table(index='member', columns='m', values='amount', aggfunc='sum', fill_value=0)
+
+def reminder_text(name, monthly, balance, ym):
+    base = f'السلام عليكم {name}، تذكير بمساهمة شركة روضان الشهرية لشهر {mlabel(ym)} بقيمة {n3(monthly)} ر.ع.'
+    if balance < -0.0005: base += f' المتأخر حتى الآن {n3(-balance)} ر.ع. نرجو التحويل لحساب الشركة وإرسال الإيصال في الجروب.'
+    else: base += ' نرجو التحويل لحساب الشركة وإرسال الإيصال في الجروب.'
+    return base + ' جزاك الله خيراً.'
+
+# ---------- monthly summary
+def month_summary(ym, tx=None):
+    tx = db.txns() if tx is None else tx
+    d = tx[tx.tdate.str[:7] == ym].copy(); d['grp'] = d.category.map(lambda c: CATS[c][3]); d['label'] = d.category.map(cat_label)
+    inc = d[(d.kind == 'in') & (d.grp != 'تمرير')]; out = d[(d.kind == 'out') & (d.grp != 'تمرير')]
+    pas_in = d[(d.kind == 'in') & (d.grp == 'تمرير')].amount.sum(); pas_out = d[(d.kind == 'out') & (d.grp == 'تمرير')].amount.sum()
+    prev = tx[tx.tdate.str[:7] < ym]
+    open_bal = S('opening_bank') + prev[prev.kind == 'in'].amount.sum() - prev[prev.kind == 'out'].amount.sum()
+    close_bal = open_bal + d[d.kind == 'in'].amount.sum() - d[d.kind == 'out'].amount.sum()
+    ops_in = inc[inc.grp == 'دخل تشغيلي'].amount.sum(); ops_out = out[out.grp.isin(['ثوابت', 'مزرعة', 'بيت وخيرية'])].amount.sum()
+    return dict(ym=ym, inc=inc.groupby('label').amount.sum().sort_values(ascending=False), out=out.groupby('label').amount.sum().sort_values(ascending=False),
+                income=inc.amount.sum(), expense=out.amount.sum(), ops_in=ops_in, ops_out=ops_out, pass_in=pas_in, pass_out=pas_out,
+                open=open_bal, close=close_bal, n=len(d),
+                projects=out[out.grp == 'مشاريع'].amount.sum(), fixed=out[out.grp == 'ثوابت'].amount.sum())
+
+def summary_text(s, mem_status=None):
+    t = [f'ملخص شركة روضان — {mlabel(s["ym"])}', f'الدخل: {n1(s["income"])} ر.ع', f'المصروف: {n1(s["expense"])} ر.ع (ثوابت {n1(s["fixed"])}، مشاريع {n1(s["projects"])})',
+         f'الصافي: {n1(s["income"]-s["expense"])} ر.ع', f'رصيد الحساب: {n1(s["open"])} ← {n1(s["close"])} ر.ع']
+    if mem_status is not None:
+        late = mem_status[mem_status.balance < -0.0005]
+        if len(late): t.append('متأخرات المساهمات: ' + '، '.join(f'{r.name} {n3(-r.balance)}' for r in late.itertuples()))
+        else: t.append('لا متأخرات في المساهمات')
+    return '\n'.join(t)
+
+# ---------- projection
+WORKERS = {'كريم': 170, 'عبدالستار': 150, 'امتياز': 170, 'خليفة': 100}
+PDEF = dict(collection=1.0, increase=0.0, inc_start='2027-02', n_members=8, commit=525.0,
+            gas=125.0, gas_end='2027-05', grass=222.5, water=135.0, rent=0.0, rent_start='2027-04',
+            workers=list(WORKERS), wage_cut=0.0, change_start='2027-02',
+            mom=100.0, mg=100.0, mg_end='2030-08', jam=400.0, jam_end='2028-12', elec=135.0, farm=82.4, alloc=70.0,
+            extra_in=0.0, extra_out=0.0, horizon='2030-12')
+
+def project(p, start, bank0, free0):
+    p = {**PDEF, **p}; rows = []; bank = bank0; free = free0
+    for ym in months_between(start, p['horizon']):
+        chg = ym >= p['change_start']
+        members_in = p['commit'] * p['collection'] + (p['n_members'] * p['increase'] * p['collection'] if ym >= p['inc_start'] else 0)
+        gas = p['gas'] if ym <= p['gas_end'] else 0
+        rent = p['rent'] if ym >= p['rent_start'] else 0
+        inc = members_in + gas + p['grass'] + p['water'] + rent + p['extra_in']
+        sal = sum(WORKERS[w] for w in p['workers']) if chg else sum(WORKERS.values())
+        sal = sal * (1 - p['wage_cut']) if chg else sal
+        jam = p['jam'] if ym <= p['jam_end'] else 0; mg = p['mg'] if ym <= p['mg_end'] else 0
+        out = sal + p['mom'] + jam + mg + p['elec'] + p['farm'] + p['alloc'] + p['extra_out']
+        net = inc - out; bank += net; free += net
+        rows.append(dict(ym=ym, members=members_in, other_in=inc - members_in, income=inc, wages=sal, jam=jam, mg=mg, other_out=out - sal - jam - mg, outflow=out, net=net, bank=bank, free=free))
+    return pd.DataFrame(rows)
+
+def metrics(df):
+    z = df[df.bank < 0]
+    f = lambda ym: float(df[df.ym == ym].bank.iloc[0]) if (df.ym == ym).any() else None
+    fr = lambda ym: float(df[df.ym == ym].free.iloc[0]) if (df.ym == ym).any() else None
+    pos = df[df.free >= 3000]
+    return dict(zero=(z.ym.iloc[0] if len(z) else None), min_bank=float(df.bank.min()),
+                bank_2027=f('2027-12'), bank_2028=f('2028-12'), bank_2030=f('2030-12'),
+                free_2028=fr('2028-12'), free_2030=fr('2030-12'), reserve_ok=(pos.ym.iloc[0] if len(pos) else None),
+                net_2027=float(df[df.ym.str[:4] == '2027'].net.mean()), net_2029=float(df[df.ym.str[:4] == '2029'].net.mean()) if (df.ym.str[:4] == '2029').any() else None)
+
+def solve_increase(p, start, bank0, free0, goal='nonneg'):
+    def ok(x):
+        df = project({**p, 'increase': x}, start, bank0, free0)
+        if goal == 'nonneg': return df.bank.min() >= 0
+        return df.bank.min() >= 0 and float(df[df.ym == '2028-12'].free.iloc[0]) >= 3000
+    if ok(0): return 0.0
+    lo, hi = 0.0, 500.0
+    if not ok(hi): return None
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if ok(mid): hi = mid
+        else: lo = mid
+    return hi
+
+def start_state(today=None):
+    tx = db.txns(); f = funds(tx, today)
+    free0 = f['emergency'] + min(f['home'], 0)   # فائض/عجز الطوارئ بعد تغطية المزرعة (دون غير الموزع)
+    return f, f['bank'], free0
+
+def collection_rate(tx=None):
+    st = member_status(); d = st[st.due > 0]
+    return float(d.paid.sum() / d.due.sum()) if len(d) else 1.0

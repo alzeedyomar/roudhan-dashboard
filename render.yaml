@@ -1,0 +1,31 @@
+# Render يقرأ هذا الملف وينشئ الخدمة وقاعدة البيانات الخاصة.
+databases:
+  - name: roudhan-db
+    plan: basic-256mb        # الخطة المجانية تنتهي بعد 30 يوماً، لذلك خطة مدفوعة
+    diskSizeGB: 1
+    region: frankfurt
+    ipAllowList: []          # التطبيق وحده يصل لقاعدة البيانات
+
+services:
+  - type: web
+    name: roudhan-dashboard
+    runtime: python
+    plan: starter            # تبقى مستيقظة فتفتح الصفحات فوراً
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:server --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 60
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DATABASE_URL
+        fromDatabase:
+          name: roudhan-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SETUP_CODE      # مرة واحدة لإنشاء أول مدير
+        generateValue: true
+      - key: CRON_TOKEN      # لرابط التذكير اليومي /cron/daily
+        generateValue: true
