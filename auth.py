@@ -7,7 +7,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 import db
 
-ROLES = {'admin': 'مدير', 'member': 'عضو', 'viewer': 'مطّلع'}
+ROLES = {'admin': 'مدير', 'treasurer': 'أمين الصندوق', 'member': 'عضو', 'viewer': 'مطّلع'}
 OPEN_PATHS = {'/login', '/setup', '/healthz', '/robots.txt', '/assets/style.css'}
 MAX_FAILURES, LOCK_MINUTES, MIN_PASSWORD = 5, 15, 10
 PAGE = """<!doctype html><html lang="{{ lang }}" dir="{{ dir }}"><head><meta charset="utf-8"><title>{{ title }}</title>
@@ -62,6 +62,20 @@ def is_admin():
     return current_user.is_authenticated and current_user.role == 'admin'
 
 
+def can_move():
+    """من يحق له تحويل مال بين الصناديق: المدير وأمين الصندوق."""
+    return current_user.is_authenticated and current_user.role in ('admin', 'treasurer')
+
+
+def mover_only(fn):
+    @wraps(fn)
+    def inner(*a, **k):
+        if not can_move():
+            abort(403)
+        return fn(*a, **k)
+    return inner
+
+
 def admin_only(fn):
     """للـ callbacks: القائمة تخفي صفحات المدير، وهذا ما يمنع العضو فعلياً."""
     @wraps(fn)
@@ -72,7 +86,7 @@ def admin_only(fn):
     return inner
 
 
-VIEWER_PAGES = {'/', '/fund', '/funds', '/plan'}
+VIEWER_PAGES = {'/', '/fund', '/funds', '/plan', '/cashflow'}
 
 
 def may_open(path):

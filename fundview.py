@@ -3,7 +3,7 @@ import dash_mantine_components as dmc
 import plotly.graph_objects as go
 from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
 import db, logic as lg
-from ui import BLUE, GREEN, GREY, ORANGE, RED, cards, chart, omr, page, section
+from ui import BLUE, GREEN, GREY, ORANGE, RED, cards, chart, omr, page, section, table
 
 PALETTE = ['#257de0', '#f47230', '#00b894', '#8e44ad', '#e84393', '#fdcb6e', '#636e72', '#2d3436', '#0984e3', '#d63031']
 PERIODS = [('3', '٣ أشهر'), ('6', '٦ أشهر'), ('12', 'سنة'), ('all', 'الكل')]
@@ -47,13 +47,12 @@ def pick_cat(fund, clicks, cur):
 def fund_body(fund, period, cats, q):
     df = _ledger(fund, period); f = lg.funds(); bal = f.get(fund, 0.0)
     valid = set(df.key); cats = [c for c in (cats or []) if c in valid]
-    moves = df[~df.kind.isin(['base', 'xfer', 'bridge'])]
-    adj = df[df.kind.isin(['xfer', 'bridge'])].eff.sum()
+    moves = df[~df.kind.isin(['base', *lg.TRANSFER_KINDS])]; trf = df[df.kind.isin(lg.TRANSFER_KINDS)]
     mk = moves[~moves.pre]; inn = mk[mk.eff > 0].eff.sum(); out = -mk[mk.eff < 0].eff.sum()
+    tin = trf[trf.eff > 0].eff.sum(); tout = -trf[trf.eff < 0].eff.sum()
     since = 'منذ 1 يناير 2025' if lg.y25() else 'منذ الرصيد الافتتاحي'
-    cs = [('الرصيد الآن', omr(bal, 1), lg.FUNDS[fund], 'bad' if bal < 0 else ''), ('دخل للصندوق', omr(inn, 1), since, 'ok'), ('خرج من الصندوق', omr(out, 1), since, 'bad' if out else ''), ('الصافي', omr(inn - out, 1), since, 'ok' if inn >= out else 'bad')]
-    if lg.y25() and period == 'all':
-        cs.append(('تحويلات ومطابقة', omr(adj, 1), 'فرق إكسل بين الصناديق، مفصّل في الحركات'))
+    cs = [('الرصيد الآن', omr(bal, 1), lg.FUNDS[fund], 'bad' if bal < 0 else ''), ('دخل من خارج الصناديق', omr(inn, 1), since, 'ok'), ('مصروف فعلي', omr(out, 1), since, 'bad' if out else ''),
+          ('تحويلات واردة', omr(tin, 1), since, 'ok' if tin else ''), ('تحويلات صادرة', omr(tout, 1), since, 'bad' if tout else '')]
     kp = cards(cs)
     # مصروف شهري حسب البند
     o = moves[moves.eff < 0].copy(); o['v'] = -o.eff
@@ -77,5 +76,7 @@ def fund_body(fund, period, cats, q):
     return [kp,
             section('أين ذهب المال', chart(fig, ['الشهر'], [], 300, 'مصروف الصندوق شهرياً') if len(o) else dmc.Text('لا مصروف في هذه الفترة.', c='dimmed'), helper='كل لون بند. الأعمدة شهرية.'),
             section('حسب البند (اضغط للتصفية)', html.Div(rows, className='bks')) if rows else None,
+            section('التحويلات بين الصناديق', table(['التحويل', 'وارد', 'صادر'], [[r.cat, omr(r.i, 1) if r.i else '—', omr(r.o, 1) if r.o else '—'] for r in
+                    trf.assign(i=trf.eff.clip(lower=0), o=(-trf.eff).clip(lower=0)).groupby('cat')[['i', 'o']].sum().reset_index().itertuples()], left=0), helper='كل دخل الشركة يدخل صندوق المزرعة أولاً، ومنه يُحوَّل إلى بقية الصناديق.') if len(trf) else None,
             section('الحركات', dmc.Text(sub, c='dimmed', size='sm', mb=6), html.Div(items or [dmc.Text('لا حركات.', c='dimmed')], className='txs'),
                     helper='الحركات المعتّمة وقعت قبل تاريخ الرصيد الافتتاحي ومشمولة فيه.')]

@@ -16,7 +16,7 @@ CATS = {
  'interest': ('فوائد بنكية', 'in', 'farm', 'دخل تشغيلي'),
  'cow_in': ('بيع أبقار (رأس مال)', 'in', 'cow', 'أبقار'),
  'refund_proj': ('مسترد لصندوق المشاريع', 'in', 'projects', 'مشاريع'),
- 'invest_in': ('سيولة الجمعية المالية (المستثمر)', 'in', 'projects', 'مشاريع'),
+ 'invest_in': ('سيولة الجمعية المالية (المستثمر)', 'in', 'farm', 'مشاريع'),
  'pass_in': ('تمرير / أمانة (ليس دخلاً)', 'in', 'farm', 'تمرير'),
  'wage': ('رواتب العمال', 'out', 'farm', 'ثوابت'),
  'mom': ('راتب الوالدة', 'out', 'farm', 'ثوابت'),
@@ -87,9 +87,15 @@ def funds(tx=None, today=None):
          'projects': base['projects'] + mv.get('projects', 0),
          'cow': base['cow'] + mv.get('cow', 0),
          'farm': base['farm'] + mv.get('farm', 0) - n * (S('home_alloc') + S('charity_alloc'))}
-    f['emergency_base'] = base['emergency']
+    eadj = 0.0
+    tr = db.transfers(); tr = tr[tr.tdate >= bd]
+    for r in tr.itertuples():
+        for fd, sg in ((r.from_fund, -1), (r.to_fund, 1)):
+            if fd == 'emergency': eadj += sg * r.amount
+            else: f[fd] += sg * r.amount
+    f['emergency_base'] = base['emergency'] + eadj
     f['covered'] = max(0.0, -f['farm'])
-    f['emergency'] = base['emergency'] - f['covered']
+    f['emergency'] = base['emergency'] + eadj - f['covered']
     f['bank'] = bank_balance(tx)
     f['alloc_months'] = n
     return {k: round(v, 3) for k, v in f.items()}
@@ -99,14 +105,17 @@ def farm_monthly(tx=None):
     bd = S('fund_base_date'); d = signed(tx); d = d[(d.tdate >= bd) & (d.fund == 'farm')].copy()
     d['ym'] = d.tdate.str[:7]; d['grp'] = d.category.map(lambda c: CATS[c][3])
     rows = []
-    run = S('fund_base')['farm']
+    run = S('fund_base')['farm']; trs = db.transfers(); trs = trs[trs.tdate >= bd]
     for ym in months_between(bd[:7], cur_month()):
         x = d[d.ym == ym]
         inc = x[(x.kind == 'in') & (x.grp == 'دخل تشغيلي')].amount.sum()
         out = x[(x.kind == 'out') & (x.grp != 'تمرير')].amount.sum() + S('home_alloc') + S('charity_alloc')
         pas = x[(x.grp == 'تمرير')].eff.sum()
-        run += inc - out + pas
-        rows.append({'ym': ym, 'income': inc, 'outflow': out, 'pass': pas, 'balance': run})
+        sup = 0.0
+        for r in trs[trs.tdate.str[:7] == ym].itertuples():
+            sup += (r.amount if r.to_fund == 'farm' else 0) - (r.amount if r.from_fund == 'farm' else 0)
+        run += inc - out + pas + sup
+        rows.append({'ym': ym, 'income': inc, 'outflow': out, 'pass': pas, 'support': sup, 'balance': run})
     return pd.DataFrame(rows)
 
 # ---------- members
@@ -223,42 +232,87 @@ def collection_rate(tx=None):
 
 
 # ---------- fund ledger (حركة الصندوق)
+F5 = ['home', 'farm', 'charity', 'projects', 'emergency']
+TRANSFER_KINDS = ('xfer', 'bridge', 'cover')
+TT = {'support': 'دعم', 'repay': 'سداد', 'move': 'تحويل'}
+
+def _x2025(tx, y):
+    """فرق كل صندوق كل شهر بين حركاته ورصيده في إكسل = تحويلات بين الصناديق. كل الدخل يدخل المزرعة أولاً ثم توزّعه."""
+    d = signed(tx); out = {}; prev = {f: (y['opening'] if f == 'home' else 0.0) for f in F5}
+    for b in y['balances']:
+        ym = b['month']; m = d[d.tdate.str[:7] == ym]
+        for f in F5:
+            out[(ym, f)] = b.get(f, 0.0) - prev[f] - m[m.fund == f].eff.sum(); prev[f] = b.get(f, 0.0)
+    return out, prev
+
 def fund_ledger(fund, tx=None, today=None):
-    """كل ما دخل الصندوق وخرج منه. pre=True لحركات قبل تاريخ الرصيد الافتتاحي (مشمولة فيه).
-    مع دمج 2025 يبدأ السجل من 1 يناير 2025 برصيد إكسل، وتظهر فروق المطابقة كسطور صريحة (xfer / bridge)."""
+    """كل ما دخل الصندوق وخرج منه. كل دخل الشركة يدخل صندوق المزرعة ثم يُحوَّل منه إلى الصناديق (kind='xfer').
+    مع دمج 2025 يبدأ السجل من 1 يناير 2025 برصيد إكسل. pre=True لحركات قبل الرصيد الافتتاحي (تُستعمل فقط دون دمج 2025)."""
     tx = db.txns() if tx is None else tx
     bd = S('fund_base_date'); base = S('fund_base'); y = y25()
     d = signed(tx); d = d[d.fund == fund]
     rows = [dict(date=r.tdate, ym=r.tdate[:7], key=r.category, cat=cat_label(r.category), party=(r.party or r.member or ''), note=(r.note or ''), eff=float(r.eff), kind='txn', pre=(r.tdate < bd) and not y)
             for r in d.itertuples()]
+    def xr(date, key, cat, eff, note='', kind='xfer'):
+        rows.append(dict(date=date, ym=date[:7], key=key, cat=cat, party='', note=note, eff=float(eff), kind=kind, pre=False))
     if y:
-        bal = {b['month']: b.get(fund, 0.0) for b in y['balances']}
-        prev = y['opening'] if fund == 'home' else 0.0
-        if prev:
-            rows.append(dict(date='2025-01-01', ym='2025-01', key='base', cat='الرصيد الافتتاحي', party='', note='رصيد 1 يناير 2025 (إكسل)', eff=float(prev), kind='base', pre=False))
+        xs, last = _x2025(tx, y)
+        if fund == 'home' and y['opening']:
+            rows.append(dict(date='2025-01-01', ym='2025-01', key='base', cat='الرصيد الافتتاحي', party='', note='رصيد 1 يناير 2025 (إكسل)', eff=float(y['opening']), kind='base', pre=False))
         for b in y['balances']:
-            ym = b['month']; e = d[(d.tdate.str[:7] == ym)].eff.sum()
-            x = bal[ym] - prev - e
-            if abs(x) > .0005:
-                rows.append(dict(date=ym + '-28', ym=ym, key='xfer', cat='تحويل بين الصناديق (مطابقة مع إكسل)', party='', note='فرق بين حركات الشهر ورصيد الصندوق في إكسل', eff=float(x), kind='xfer', pre=False))
-            prev = bal[ym]
+            ym = b['month']; dd = ym + '-28'
+            if fund == 'farm':
+                for f in F5:
+                    if f != 'farm' and abs(xs[(ym, f)]) > .0005:
+                        xr(dd, 'xfer_' + f, ('تحويل إلى ' if xs[(ym, f)] > 0 else 'تحويل من ') + FUNDS[f], -xs[(ym, f)], 'توزيع من صندوق المزرعة (مطابقة مع إكسل)')
+            elif fund in F5 and abs(xs[(ym, fund)]) > .0005:
+                xr(dd, 'xfer_farm', ('تحويل من ' if xs[(ym, fund)] > 0 else 'تحويل إلى ') + FUNDS['farm'], xs[(ym, fund)], 'توزيع من صندوق المزرعة (مطابقة مع إكسل)')
         mid = d[(d.tdate >= '2026-01-01') & (d.tdate < bd)].eff.sum()
-        br = float(base.get(fund, 0)) - (prev + mid)
+        br = float(base.get(fund, 0)) - (last.get(fund, 0.0) + mid)
         if abs(br) > .0005:
-            rows.append(dict(date=bd, ym=bd[:7], key='bridge', cat='فرق مطابقة مع رصيد ' + bd, party='', note='بين رصيد إكسل نهاية 2025 وحركات يناير وفبراير 2026 ورصيد التطبيق الافتتاحي', eff=br, kind='bridge', pre=False))
-    alloc = {'home': S('home_alloc'), 'charity': S('charity_alloc'), 'farm': -(S('home_alloc') + S('charity_alloc'))}.get(fund)
-    if alloc:
-        for ym in months_between(bd[:7], cur_month(today)):
-            rows.append(dict(date=ym + '-01', ym=ym, key='alloc', cat='تغذية شهرية بين الصناديق', party='', note='', eff=float(alloc), kind='alloc', pre=False))
+            eod = (dt.date.fromisoformat(bd) - dt.timedelta(days=1)).isoformat()
+            xr(eod, 'bridge', 'فرق مطابقة مع رصيد ' + bd, br, 'بين رصيد إكسل نهاية 2025 وحركات يناير وفبراير 2026 ورصيد التطبيق الافتتاحي', 'bridge')
+    ha, ca = S('home_alloc'), S('charity_alloc')
+    for ym in months_between(bd[:7], cur_month(today)):
+        if fund == 'home': xr(ym + '-01', 'xfer_farm', 'تحويل من ' + FUNDS['farm'] + ' (تغذية شهرية)', ha)
+        elif fund == 'charity': xr(ym + '-01', 'xfer_farm', 'تحويل من ' + FUNDS['farm'] + ' (تغذية شهرية)', ca)
+        elif fund == 'farm':
+            xr(ym + '-01', 'xfer_home', 'تحويل إلى ' + FUNDS['home'] + ' (تغذية شهرية)', -ha)
+            xr(ym + '-01', 'xfer_charity', 'تحويل إلى ' + FUNDS['charity'] + ' (تغذية شهرية)', -ca)
+    tr = db.transfers(); tr = tr[tr.tdate >= bd]
+    for r in tr.itertuples():
+        lb = TT.get(r.ttype, 'تحويل')
+        if r.from_fund == fund: xr(r.tdate, 'xm_' + r.to_fund, f'{lb} إلى ' + FUNDS[r.to_fund], -r.amount, r.reason or '')
+        if r.to_fund == fund: xr(r.tdate, 'xm_' + r.from_fund, f'{lb} من ' + FUNDS[r.from_fund], r.amount, r.reason or '')
     if fund == 'emergency':
         f = funds(tx, today)
         if f['covered']:
-            rows.append(dict(date=cur_month(today) + '-01', ym=cur_month(today), key='cover', cat='تغطية عجز المزرعة', party='', note='تُحتسب تلقائياً', eff=-float(f['covered']), kind='cover', pre=False))
+            xr(cur_month(today) + '-01', 'cover', 'تغطية عجز المزرعة', -float(f['covered']), 'تُحتسب تلقائياً', 'cover')
     if not y:
         rows.append(dict(date=bd, ym=bd[:7], key='base', cat='الرصيد الافتتاحي', party='', note='رصيد ' + bd, eff=float(base.get(fund, 0)), kind='base', pre=False))
     if not rows:
         rows.append(dict(date=bd, ym=bd[:7], key='base', cat='الرصيد الافتتاحي', party='', note='', eff=0.0, kind='base', pre=False))
-    df = pd.DataFrame(rows).sort_values(['date', 'kind'], ascending=[False, True]).reset_index(drop=True)
-    return df
+    return pd.DataFrame(rows).sort_values(['date', 'kind'], ascending=[False, True]).reset_index(drop=True)
+
+
+def emergency_support(tx=None, today=None):
+    """شهرياً: رصيد المزرعة، وكم غطّاه صندوق الطوارئ (العجز التراكمي) وكم بقي فيه."""
+    fl = fund_ledger('farm', tx, today); el = fund_ledger('emergency', tx, today); el = el[el.kind != 'cover']
+    if fl.empty: return pd.DataFrame()
+    ms = months_between(fl.ym.min(), cur_month(today)); rows = []; prev_def = 0.0
+    for ym in ms:
+        bal = float(fl[fl.ym <= ym].eff.sum()); em = float(el[el.ym <= ym].eff.sum()); deficit = max(0.0, -bal)
+        rows.append(dict(ym=ym, farm=bal, support=deficit - prev_def, cumulative=deficit, emergency_left=em - deficit)); prev_def = deficit
+    return pd.DataFrame(rows)
+
+
+def cashflow(tx=None):
+    """التدفق النقدي الكلي للشركة شهرياً (الدخل والمصروف الفعلي دون التحويلات بين الصناديق)."""
+    tx = db.txns() if tx is None else tx
+    start = '2025-01' if y25() else '2026-01'; rows = []
+    for ym in months_between(start, max(cur_month(), tx.tdate.max()[:7])):
+        s = month_summary(ym, tx)
+        rows.append(dict(ym=ym, open=s['open'], income=s['income'], expense=s['expense'], ops_in=s['ops_in'], pass_in=s['pass_in'], pass_out=s['pass_out'], net=s['income'] - s['expense'], close=s['close']))
+    return pd.DataFrame(rows)
 
 FUND_ORDER = ['projects', 'farm', 'emergency', 'home', 'charity', 'cow']

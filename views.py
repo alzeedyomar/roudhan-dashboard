@@ -4,7 +4,7 @@ import urllib.parse
 import dash_mantine_components as dmc
 import plotly.graph_objects as go
 from dash import dcc, html
-import i18n, db, logic as lg, recur, actions, fundview, history
+import i18n, db, logic as lg, recur, actions, fundview, history, treasury
 from ui import AQUA, BLUE, GREEN, GREY, ORANGE, RED, cards, chart, gain, grid, line, note, omr, page, section, signed, table
 
 n3 = lg.n3
@@ -17,7 +17,7 @@ def home(user):
     tx = db.txns(); f = lg.funds(tx); st = lg.member_status(tx=tx); late = st[(st.balance < -0.0005) & st.active]
     ym = lg.cur_month(); fm = lg.farm_monthly(tx)
     lk = lambda k: '/fund/' + k
-    kp = [('رصيد الحساب (بنك مسقط)', _fm(f['bank']), 'ر.ع', ''),
+    kp = [('رصيد الحساب (بنك مسقط)', _fm(f['bank']), 'التدفق النقدي الكلي', '', '/cashflow'),
           ('صندوق المزرعة', _fm(f['farm']), 'عجز' if f['farm'] < 0 else 'سليم', 'bad' if f['farm'] < 0 else 'ok', lk('farm')),
           ('الطوارئ بعد التغطية', _fm(f['emergency']), 'من 3,000', 'bad' if f['emergency'] < 3000 else 'ok', lk('emergency')),
           ('صندوق المشاريع', _fm(f['projects']), 'اضغط للتفاصيل', '', lk('projects')), ('صندوق الأبقار', _fm(f['cow']), 'اضغط للتفاصيل', '', lk('cow')),
@@ -182,4 +182,4 @@ def plan_result(p):
         section('الدخل والمصروف', chart(fig2, ['الشهر', 'دخل', 'مصروف'], [[a, omr(b), omr(c)] for a, b, c in zip(x, df.income, df.outflow)], 300, 'دخل ومصروف متوقع'))])
 
 
-PAGES = {'/': ('🏠 الرئيسية', home), '/actions': ('✅ الإجراءات', actions.page_actions), '/fund': ('🗂️ حركة الصناديق', fundview.page_fund), '/history': ('🗃️ سجل 2025', history.page_history), '/money': ('📒 الحركات', money), '/members': ('👥 المساهمات', members), '/summary': ('📊 الملخص الشهري', summary), '/funds': ('⚖️ الصناديق والعجز', funds), '/plan': ('🔮 تصور سداد العجز', plan)}
+PAGES = {'/': ('🏠 الرئيسية', home), '/actions': ('✅ الإجراءات', actions.page_actions), '/fund': ('🗂️ حركة الصناديق', fundview.page_fund), '/history': ('🗃️ سجل 2025', history.page_history), '/money': ('📒 الحركات', money), '/members': ('👥 المساهمات', members), '/summary': ('📊 الملخص الشهري', summary), '/cashflow': ('💵 التدفق النقدي', treasury.cashflow), '/funds': ('⚖️ الصناديق والعجز', funds), '/support': ('🤝 دعم الصناديق', treasury.support), '/plan': ('🔮 تصور سداد العجز', plan)}

@@ -26,6 +26,7 @@ def build():
     sheets['البنود الثابتة'] = pd.DataFrame(recur.items())
     sheets['التحديثات'] = db.q('SELECT udate AS التاريخ, month AS الشهر, note AS ملاحظات, bank_balance AS رصيد_البنك, n_rows AS عدد_الحركات, created_by AS بواسطة FROM updates ORDER BY id')
     sheets['الإجراءات'] = db.q('SELECT title AS العنوان, detail AS التفاصيل, due AS الموعد, status AS الحالة, created_by AS أضافه, created_at AS وقت_الإضافة, done_at AS وقت_الإنجاز FROM actions ORDER BY id')
+    sheets['تحويلات الصناديق'] = db.transfers(True).drop(columns=['id'])
     sheets['سجل التغييرات'] = db.q('SELECT at AS الوقت, who AS من, what AS ماذا FROM change_history ORDER BY id DESC LIMIT 500')
     h = db.get_setting('history') or {}
     hr = [dict(السنة=y, الشهر=m['month'], الحساب=m['total'], البيت=m['home'], المزرعة=m['farm'], الخيرية=m['charity'], المشاريع=m['projects'], الطوارئ=m['emergency'], الدخل=m['income'], الخصومات=m['deductions'], ملاحظات=m['note']) for y, ms in h.items() for m in ms]

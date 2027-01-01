@@ -97,6 +97,29 @@ E.update({
  'الأعمدة الأخيرة تحويلات بين الصناديق وردت في إكسل دون تفصيل. كل فرق يظهر في حركة الصندوق باسم «تحويل بين الصناديق (مطابقة مع إكسل)».': 'The last columns are transfers between funds that appear in Excel without detail. Each difference shows in the fund movement as "Transfer between funds (Excel reconciliation)".',
  'كل بند من 2025 حركة حقيقية في السجلات والتقارير. مساهمات الأعضاء تبقى في السجل الفردي أدناه.': 'Every 2025 item is a real transaction in the records and reports. Member contributions stay in the individual record below.',
 })
+E.update({
+ '💵 التدفق النقدي': '💵 Cash flow', '🤝 دعم الصناديق': '🤝 Fund support', 'التدفق النقدي': 'Cash flow', 'التدفق النقدي الكلي': 'Total cash flow', 'التدفق النقدي للشركة': 'Roudhan cash flow',
+ 'كل ما دخل حساب روضان وكل ما خرج منه، مستقلاً عن توزيعه على الصناديق. التحويلات بين الصناديق لا تدخل هنا لأنها لا تغيّر رصيد الحساب.': 'Everything that entered and left the Roudhan account, independent of how it is split across funds. Transfers between funds are not included because they do not change the account balance.',
+ 'رصيد الحساب الآن': 'Account balance now', 'بنك مسقط': 'Bank Muscat', 'إجمالي الدخل': 'Total money in', 'إجمالي المصروف': 'Total money out', 'منذ {}': 'Since {}',
+ 'شهرياً: دخل ومصروف ورصيد الحساب': 'Monthly: money in, money out and account balance', 'التدفق النقدي': 'Cash flow', 'حسب السنة': 'By year', 'السنة': 'Year', 'دخل': 'In', 'مصروف': 'Out',
+ 'الدخل حسب المصدر': 'Money in by source', 'المصروف حسب البند': 'Money out by item', 'المصدر': 'Source', 'كل شهر': 'Every month', 'أول الشهر': 'Start of month', 'آخر الشهر': 'End of month', 'رصيد الحساب': 'Account balance', 'لا حركات بعد.': 'No transactions yet.', 'لا بيانات.': 'No data.',
+ 'دعم الصناديق': 'Fund support', 'استعمال مال صندوق لدعم مصاريف المزرعة أو البيت عند عدم كفاية رصيدهما، بموافقة مسجَّلة ومسبَّبة، حتى نصل إلى حلول جذرية.': 'Using one fund to support farm or home expenses when their balance is not enough, with a recorded and justified approval, until we reach radical solutions.',
+ 'تحويل جديد': 'New transfer', 'التاريخ': 'Date', 'من {} حتى اليوم': 'From {} until today', 'النوع': 'Type', 'من صندوق': 'From fund', 'إلى صندوق': 'To fund', 'المبلغ (ر.ع)': 'Amount (OMR)', 'السبب': 'Reason', 'مثال: تغطية رواتب العمال لشهر مارس': 'Example: covering workers\' salaries for March',
+ 'دعم (يُسدَّد لاحقاً)': 'Support (to be repaid later)', 'سداد دعم سابق': 'Repayment of earlier support', 'تحويل نهائي': 'Final transfer', 'سجّل التحويل': 'Record transfer',
+ 'لا يُقبل تحويل أكبر من رصيد الصندوق المصدر. «دعم» يبقى مطلوباً سداده ويظهر في الجدول أدناه، و«تحويل نهائي» لا يُسدَّد. كل حركة تظهر في حركة الصندوقين وتُحفظ باسم من سجّلها.': 'A transfer larger than the source fund balance is not accepted. "Support" stays due for repayment and shows in the table below; "Final transfer" is not repaid. Each movement shows in both funds\' movement and is saved with the name of who recorded it.',
+ 'تسجيل التحويلات للمدير وأمين الصندوق فقط.': 'Only the admin and the treasurer can record transfers.', 'دعم قائم يجب سداده': 'Outstanding support to be repaid', 'سجل التحويلات': 'Transfer log',
+ 'الصندوق المُقرِض': 'Lending fund', 'الصندوق المستفيد': 'Receiving fund', 'المتبقي للسداد': 'Left to repay', 'لا دعم قائم.': 'No outstanding support.', 'لا تحويلات بعد.': 'No transfers yet.', 'إلغاء': 'Cancel', ' · ملغى': ' · cancelled',
+ 'دعم الطوارئ للمزرعة شهرياً': 'Emergency fund support to the farm by month', 'المزرعة إذا صار رصيدها سالباً يغطي العجز صندوق الطوارئ تلقائياً. الجدول يبيّن كم غطّى كل شهر وكم بقي فيه.': 'When the farm balance goes negative, the Emergency fund covers the deficit automatically. The table shows how much it covered each month and how much is left in it.',
+ 'الشهر': 'Month', 'رصيد المزرعة': 'Farm balance', 'تغطية الطوارئ هذا الشهر': 'Emergency cover this month', 'المغطّى تراكمياً': 'Covered cumulatively', 'المتبقي في الطوارئ': 'Left in Emergency',
+ 'اكتب التاريخ هكذا 2027-01-15 والمبلغ رقماً.': 'Write the date like 2027-01-15 and the amount as a number.', 'اختر صندوقين مختلفين.': 'Choose two different funds.', 'بيانات غير صحيحة.': 'Invalid data.', 'التاريخ بين {} واليوم.': 'The date must be between {} and today.',
+ 'اكتب مبلغاً أكبر من صفر.': 'Enter an amount greater than zero.', 'اكتب السبب.': 'Write the reason.', 'أُلغي التحويل.': 'Transfer cancelled.', 'سُجّل: {} ر.ع من {} إلى {}.': 'Recorded: {} OMR from {} to {}.',
+ 'رصيد {} {} فقط ولا يكفي لتحويل {}.': '{} balance is only {} and is not enough to transfer {}.',
+ 'تحويل إلى {} (تغذية شهرية)': 'Transfer to {} (monthly feed)', 'تحويل من {} (تغذية شهرية)': 'Transfer from {} (monthly feed)', 'تحويل إلى {}': 'Transfer to {}', 'تحويل من {}': 'Transfer from {}',
+ 'دعم إلى {}': 'Support to {}', 'دعم من {}': 'Support from {}', 'سداد إلى {}': 'Repayment to {}', 'سداد من {}': 'Repayment from {}',
+ 'توزيع من صندوق المزرعة (مطابقة مع إكسل)': 'Distribution from the Farm fund (Excel reconciliation)', 'دخل من خارج الصناديق': 'Money in from outside the funds', 'مصروف فعلي': 'Actual spending', 'تحويلات واردة': 'Transfers in', 'تحويلات صادرة': 'Transfers out',
+ 'التحويلات بين الصناديق': 'Transfers between funds', 'التحويل': 'Transfer', 'وارد': 'In', 'صادر': 'Out', 'كل دخل الشركة يدخل صندوق المزرعة أولاً، ومنه يُحوَّل إلى بقية الصناديق.': 'All company income enters the Farm fund first, and from it is transferred to the other funds.',
+ 'أمين الصندوق': 'Treasurer', 'أمين الصندوق: يرى كل الصفحات ويحوّل دعماً بين الصناديق': 'Treasurer: sees all pages and moves support between funds',
+})
 TPL = []
 EXACT = {}
 for ar_, en_ in E.items():

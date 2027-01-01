@@ -47,6 +47,9 @@ def init():
         c.execute(text(f'''CREATE TABLE IF NOT EXISTS actions (
             id {PK}, title VARCHAR(200) NOT NULL, detail TEXT, due VARCHAR(10), status VARCHAR(8) DEFAULT 'open',
             created_by VARCHAR(60), created_at VARCHAR(25), done_at VARCHAR(25))'''))
+        c.execute(text(f'''CREATE TABLE IF NOT EXISTS transfers (
+            id {PK}, tdate VARCHAR(10) NOT NULL, from_fund VARCHAR(12) NOT NULL, to_fund VARCHAR(12) NOT NULL, amount NUMERIC(12,3) NOT NULL,
+            ttype VARCHAR(8) DEFAULT 'support', reason TEXT, cancelled INTEGER DEFAULT 0, created_by VARCHAR(60), created_at VARCHAR(25))'''))
         c.execute(text(f'''CREATE TABLE IF NOT EXISTS scenarios (
             id {PK}, name VARCHAR(60), inputs TEXT, created_by VARCHAR(60))'''))
 
@@ -86,6 +89,17 @@ def txns(include_cancelled=False):
     df = q(f'SELECT id,tdate,kind,amount,category,member,party,note,source,cancelled FROM transactions {w} ORDER BY tdate,id')
     df['amount'] = df['amount'].astype(float)
     return df
+
+
+def transfers(include_cancelled=False):
+    w = '' if include_cancelled else 'WHERE COALESCE(cancelled,0)=0'
+    df = q(f'SELECT id,tdate,from_fund,to_fund,amount,ttype,reason,cancelled,created_by FROM transfers {w} ORDER BY tdate,id')
+    df['amount'] = df['amount'].astype(float)
+    return df
+
+
+def add_transfer(tdate, src, dst, amount, ttype, reason, by):
+    run('INSERT INTO transfers (tdate,from_fund,to_fund,amount,ttype,reason,cancelled,created_by,created_at) VALUES (:d,:f,:t,:a,:y,:r,0,:by,:c)', d=tdate, f=src, t=dst, a=float(amount), y=ttype, r=reason or '', by=by, c=now())
 
 
 def members():
@@ -129,6 +143,11 @@ def import_seed(seed, replace=True, who='استيراد'):
             c.execute(text('DELETE FROM actions'))
         for a in seed.get('actions', []) if replace else []:
             c.execute(text('INSERT INTO actions (title,detail,due,status,created_by,created_at,done_at) VALUES (:title,:detail,:due,:status,:created_by,:created_at,:done_at)'), {k: (a.get(k) or None) if k == 'done_at' else (a.get(k) or '') for k in ('title', 'detail', 'due', 'status', 'created_by', 'created_at', 'done_at')})
+        if replace and 'transfers' in seed:
+            c.execute(text('DELETE FROM transfers'))
+        for t in seed.get('transfers', []) if replace else []:
+            c.execute(text('INSERT INTO transfers (tdate,from_fund,to_fund,amount,ttype,reason,cancelled,created_by,created_at) VALUES (:tdate,:from_fund,:to_fund,:amount,:ttype,:reason,:cancelled,:created_by,:t)'),
+                      {'tdate': t['tdate'], 'from_fund': t['from_fund'], 'to_fund': t['to_fund'], 'amount': t['amount'], 'ttype': t.get('ttype') or 'support', 'reason': t.get('reason') or '', 'cancelled': int(t.get('cancelled') or 0), 'created_by': t.get('created_by') or who, 't': now()})
         if replace and 'updates' in seed:
             c.execute(text('DELETE FROM updates'))
         for u in seed.get('updates', []) if replace else []:
@@ -142,6 +161,7 @@ def export_all():
     t = txns(True).drop(columns=['id'])
     return {'transactions': t.to_dict('records'), 'members': members().to_dict('records'), 'months': months().to_dict('records'),
             'settings': {r.k: json.loads(r.v) for r in q('SELECT k,v FROM settings').itertuples()},
+            'transfers': transfers(True).drop(columns=['id']).to_dict('records'),
             'actions': q('SELECT title,detail,due,status,created_by,created_at,done_at FROM actions ORDER BY id').fillna('').to_dict('records'),
             'updates': q('SELECT udate,month,note,bank_balance,n_rows,created_by,created_at FROM updates ORDER BY id').fillna('').to_dict('records')}
 
