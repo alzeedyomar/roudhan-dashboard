@@ -121,6 +121,7 @@ E.update({
  'أمين الصندوق': 'Treasurer', 'أمين الصندوق: يرى كل الصفحات ويحوّل دعماً بين الصناديق': 'Treasurer: sees all pages and moves support between funds',
 })
 E.update({
+ 'اعتمد إكسل لشهري يناير وفبراير 2026 بدل حركات البنك لهذين الشهرين (تُحفظ حركات البنك ملغاة للمراجعة)': 'Use Excel for Jan and Feb 2026 instead of the bank lines for those two months (bank lines are kept cancelled for review)', 'إكسل 2026: {}': 'Excel 2026: {}', 'إكسل 2026': 'Excel 2026', 'كريم ونويد': 'Kareem and Naveed', 'فورد': 'Ford',
  'إكسل: دخل {} مصروف {}': 'Excel: in {} out {}', 'السجلات: دخل {} مصروف {}': 'Records: in {} out {}', 'فرق صافي {}': 'Net difference {}',
  'التفصيل الشهري في صفحة صندوق المزرعة ←': 'Monthly detail on the Farm fund page ←', 'دخل حساب روضان (إجمالي)': 'Roudhan account money in (total)', '− وُزّع على {}': '− Distributed to {}',
  '= المتبقي لصندوق المزرعة': '= Left for the Farm fund', '− مصروف المزرعة': '− Farm spending', '± فرق غير مفسَّر': '± Unexplained difference', '+ دعم من صندوق الطوارئ': '+ Emergency fund support', '= رصيد المزرعة الآن': '= Farm balance now',
