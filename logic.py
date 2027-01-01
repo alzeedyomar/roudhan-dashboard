@@ -239,13 +239,29 @@ TT = {'support': 'دعم', 'repay': 'سداد', 'move': 'تحويل'}
 def _x2025(tx, y):
     """فرق كل صندوق كل شهر بين حركاته ورصيده في إكسل = تحويلات بين الصناديق. كل الدخل يدخل المزرعة أولاً ثم توزّعه."""
     d = signed(tx); out = {}; prev = {f: (y['opening'] if f == 'home' else 0.0) for f in F5}
-    for b in y['balances']:
+    for b in y['balances'] + y.get('bal2026', []):
         ym = b['month']; m = d[d.tdate.str[:7] == ym]
         for f in F5:
             out[(ym, f)] = b.get(f, 0.0) - prev[f] - m[m.fund == f].eff.sum(); prev[f] = b.get(f, 0.0)
     return out, prev
 
 def fund_ledger(fund, tx=None, today=None):
+    """كل ما دخل الصندوق وخرج منه، شاملاً دعم الطوارئ للمزرعة شهرياً (kind='cover')."""
+    df = _core(fund, tx, today)
+    if fund in ('farm', 'emergency'):
+        es = emergency_support(tx, today)
+        rows = []
+        for r in es.itertuples():
+            if abs(r.support) < .0005: continue
+            dd = r.ym + '-28'
+            if fund == 'farm': c, e = ('دعم من صندوق الطوارئ' if r.support > 0 else 'إعادة للطوارئ'), r.support
+            else: c, e = ('دعم للمزرعة' if r.support > 0 else 'استرداد من المزرعة'), -r.support
+            rows.append(dict(date=dd, ym=r.ym, key='cover', cat=c, party='', note='تغطية عجز المزرعة تلقائياً', eff=float(e), kind='cover', pre=False))
+        if rows:
+            df = pd.concat([df, pd.DataFrame(rows)]).sort_values(['date', 'kind'], ascending=[False, True]).reset_index(drop=True)
+    return df
+
+def _core(fund, tx=None, today=None):
     """كل ما دخل الصندوق وخرج منه. كل دخل الشركة يدخل صندوق المزرعة ثم يُحوَّل منه إلى الصناديق (kind='xfer').
     مع دمج 2025 يبدأ السجل من 1 يناير 2025 برصيد إكسل. pre=True لحركات قبل الرصيد الافتتاحي (تُستعمل فقط دون دمج 2025)."""
     tx = db.txns() if tx is None else tx
@@ -259,15 +275,20 @@ def fund_ledger(fund, tx=None, today=None):
         xs, last = _x2025(tx, y)
         if fund == 'home' and y['opening']:
             rows.append(dict(date='2025-01-01', ym='2025-01', key='base', cat='الرصيد الافتتاحي', party='', note='رصيد 1 يناير 2025 (إكسل)', eff=float(y['opening']), kind='base', pre=False))
-        for b in y['balances']:
+        for b in y['balances'] + y.get('bal2026', []):
             ym = b['month']; dd = ym + '-28'
             if fund == 'farm':
+                oth = 0.0
                 for f in F5:
                     if f != 'farm' and abs(xs[(ym, f)]) > .0005:
+                        oth += xs[(ym, f)]
                         xr(dd, 'xfer_' + f, ('تحويل إلى ' if xs[(ym, f)] > 0 else 'تحويل من ') + FUNDS[f], -xs[(ym, f)], 'توزيع من صندوق المزرعة (مطابقة مع إكسل)')
+                un = xs[(ym, 'farm')] + oth
+                if abs(un) > .0005:
+                    xr(dd, 'unexpl', 'فرق غير مفسَّر بين الحركات وإكسل', un, 'حركات الشهر في السجلات لا تطابق إكسل', 'bridge')
             elif fund in F5 and abs(xs[(ym, fund)]) > .0005:
                 xr(dd, 'xfer_farm', ('تحويل من ' if xs[(ym, fund)] > 0 else 'تحويل إلى ') + FUNDS['farm'], xs[(ym, fund)], 'توزيع من صندوق المزرعة (مطابقة مع إكسل)')
-        mid = d[(d.tdate >= '2026-01-01') & (d.tdate < bd)].eff.sum()
+        mid = 0.0 if y.get('bal2026') else d[(d.tdate >= '2026-01-01') & (d.tdate < bd)].eff.sum()
         br = float(base.get(fund, 0)) - (last.get(fund, 0.0) + mid)
         if abs(br) > .0005:
             eod = (dt.date.fromisoformat(bd) - dt.timedelta(days=1)).isoformat()
@@ -284,10 +305,6 @@ def fund_ledger(fund, tx=None, today=None):
         lb = TT.get(r.ttype, 'تحويل')
         if r.from_fund == fund: xr(r.tdate, 'xm_' + r.to_fund, f'{lb} إلى ' + FUNDS[r.to_fund], -r.amount, r.reason or '')
         if r.to_fund == fund: xr(r.tdate, 'xm_' + r.from_fund, f'{lb} من ' + FUNDS[r.from_fund], r.amount, r.reason or '')
-    if fund == 'emergency':
-        f = funds(tx, today)
-        if f['covered']:
-            xr(cur_month(today) + '-01', 'cover', 'تغطية عجز المزرعة', -float(f['covered']), 'تُحتسب تلقائياً', 'cover')
     if not y:
         rows.append(dict(date=bd, ym=bd[:7], key='base', cat='الرصيد الافتتاحي', party='', note='رصيد ' + bd, eff=float(base.get(fund, 0)), kind='base', pre=False))
     if not rows:
@@ -297,7 +314,7 @@ def fund_ledger(fund, tx=None, today=None):
 
 def emergency_support(tx=None, today=None):
     """شهرياً: رصيد المزرعة، وكم غطّاه صندوق الطوارئ (العجز التراكمي) وكم بقي فيه."""
-    fl = fund_ledger('farm', tx, today); el = fund_ledger('emergency', tx, today); el = el[el.kind != 'cover']
+    fl = _core('farm', tx, today); el = _core('emergency', tx, today)
     if fl.empty: return pd.DataFrame()
     ms = months_between(fl.ym.min(), cur_month(today)); rows = []; prev_def = 0.0
     for ym in ms:
@@ -305,6 +322,25 @@ def emergency_support(tx=None, today=None):
         rows.append(dict(ym=ym, farm=bal, support=deficit - prev_def, cumulative=deficit, emergency_left=em - deficit)); prev_def = deficit
     return pd.DataFrame(rows)
 
+
+def farm_flow(tx=None, today=None):
+    """شهرياً: دخل حساب روضان → ما وُزّع على الصناديق → المتبقي للمزرعة → مصروف المزرعة → دعم الطوارئ → رصيد المزرعة."""
+    fl = fund_ledger('farm', tx, today)
+    if fl.empty: return pd.DataFrame()
+    bal = 0.0; rows = []
+    for ym in months_between(fl.ym.min(), cur_month(today)):
+        m = fl[fl.ym == ym]; t = m[m.kind == 'txn']
+        inn = float(t[t.eff > 0].eff.sum()); out = float(-t[t.eff < 0].eff.sum())
+        dist = float(-m[m.kind == 'xfer'].eff.sum()); un = float(m[m.kind == 'bridge'].eff.sum()); cov = float(m[m.kind == 'cover'].eff.sum())
+        base = float(m[m.kind == 'base'].eff.sum())
+        bal += inn - out - dist + un + cov + base
+        rows.append(dict(ym=ym, inn=inn, dist=dist, left=inn - dist, out=out, unexpl=un, cover=cov, balance=bal))
+    return pd.DataFrame(rows)
+
+def distributed_to(tx=None, today=None):
+    """إجمالي ما وُزّع من صندوق المزرعة إلى كل صندوق (صافي)."""
+    fl = fund_ledger('farm', tx, today); x = fl[fl.kind == 'xfer']
+    return {f: float(-x[x.key == 'xfer_' + f].eff.sum()) for f in F5 if f != 'farm'}
 
 def cashflow(tx=None):
     """التدفق النقدي الكلي للشركة شهرياً (الدخل والمصروف الفعلي دون التحويلات بين الصناديق)."""

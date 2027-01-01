@@ -19,6 +19,19 @@ def page_fund(user, key='projects'):
                 html.Div(id='fd-body'))
 
 
+def _flow_table():
+    ff = lg.farm_flow()
+    if ff.empty: return dmc.Text('لا بيانات.', c='dimmed')
+    z = lambda v: omr(v, 0) if abs(v) > .5 else '—'
+    return table(['الشهر', 'دخل الحساب', 'وُزّع للصناديق', 'المتبقي للمزرعة', 'مصروف المزرعة', 'فرق غير مفسَّر', 'دعم الطوارئ', 'رصيد المزرعة'],
+                 [[lg.mlabel(r.ym), z(r.inn), z(r.dist), z(r.left), z(r.out), z(r.unexpl), z(r.cover), omr(r.balance, 0)] for r in ff.iloc[::-1].itertuples()], left=1)
+
+
+def _support_table():
+    import treasury
+    return treasury.support_table(db.txns())
+
+
 def _ledger(fund, period):
     df = lg.fund_ledger(fund)
     if period != 'all':
@@ -45,7 +58,7 @@ def pick_cat(fund, clicks, cur):
 
 @callback(Output('fd-body', 'children'), Input('fd-fund', 'value'), Input('fd-period', 'value'), Input('fd-cats', 'value'), Input('fd-q', 'value'))
 def fund_body(fund, period, cats, q):
-    df = _ledger(fund, period); f = lg.funds(); bal = f.get(fund, 0.0)
+    df = _ledger(fund, period); f = lg.funds(); bal = f.get(fund, 0.0) + (f['covered'] if fund == 'farm' else 0.0)
     valid = set(df.key); cats = [c for c in (cats or []) if c in valid]
     moves = df[~df.kind.isin(['base', *lg.TRANSFER_KINDS])]; trf = df[df.kind.isin(lg.TRANSFER_KINDS)]
     mk = moves[~moves.pre]; inn = mk[mk.eff > 0].eff.sum(); out = -mk[mk.eff < 0].eff.sum()
@@ -53,6 +66,13 @@ def fund_body(fund, period, cats, q):
     since = 'منذ 1 يناير 2025' if lg.y25() else 'منذ الرصيد الافتتاحي'
     cs = [('الرصيد الآن', omr(bal, 1), lg.FUNDS[fund], 'bad' if bal < 0 else ''), ('دخل من خارج الصناديق', omr(inn, 1), since, 'ok'), ('مصروف فعلي', omr(out, 1), since, 'bad' if out else ''),
           ('تحويلات واردة', omr(tin, 1), since, 'ok' if tin else ''), ('تحويلات صادرة', omr(tout, 1), since, 'bad' if tout else '')]
+    cov = df[df.kind == 'cover'].eff.sum()
+    if fund == 'farm':
+        dist = -df[df.kind == 'xfer'].eff.sum()
+        cs = [('رصيد المزرعة الآن (بعد دعم الطوارئ)', omr(bal, 1), 'صفر = المزرعة استنفدت دخلها وتغطيها الطوارئ' if bal < .5 else None, 'bad' if bal < .5 else 'ok'), ('دخل حساب روضان', omr(inn, 1), since, 'ok'), ('وُزّع على الصناديق', omr(dist, 1), 'المشاريع والطوارئ والبيت والخيرية'),
+              ('المتبقي للمزرعة', omr(inn - dist, 1), 'دخل الحساب − التوزيع', 'ok'), ('مصروف المزرعة', omr(out, 1), since, 'bad' if out else ''), ('دعم الطوارئ للمزرعة', omr(cov, 1), 'تراكمي حتى الآن', 'bad' if cov else '')]
+    elif fund == 'emergency':
+        cs = [('الرصيد الآن', omr(bal, 1), lg.FUNDS[fund], 'bad' if bal < 3000 else 'ok'), ('دعم للمزرعة حتى الآن', omr(-cov, 1), 'تراكمي', 'bad' if cov else ''), ('تحويلات واردة', omr(tin - max(cov, 0), 1), since, 'ok'), ('تحويلات صادرة', omr(tout - max(-cov, 0), 1), since)]
     kp = cards(cs)
     # مصروف شهري حسب البند
     o = moves[moves.eff < 0].copy(); o['v'] = -o.eff
@@ -78,5 +98,7 @@ def fund_body(fund, period, cats, q):
             section('حسب البند (اضغط للتصفية)', html.Div(rows, className='bks')) if rows else None,
             section('التحويلات بين الصناديق', table(['التحويل', 'وارد', 'صادر'], [[r.cat, omr(r.i, 1) if r.i else '—', omr(r.o, 1) if r.o else '—'] for r in
                     trf.assign(i=trf.eff.clip(lower=0), o=(-trf.eff).clip(lower=0)).groupby('cat')[['i', 'o']].sum().reset_index().itertuples()], left=0), helper='كل دخل الشركة يدخل صندوق المزرعة أولاً، ومنه يُحوَّل إلى بقية الصناديق.') if len(trf) else None,
+            section('شهرياً: من دخل الحساب إلى رصيد المزرعة', _flow_table(), helper='دخل الحساب − الموزع على الصناديق = المتبقي للمزرعة. منه يُصرف على المزرعة، وإذا نفد يغطي الطوارئ الفرق.') if fund == 'farm' else None,
+            section('دعم الطوارئ للمزرعة شهرياً', _support_table(), helper='كل شهر: رصيد المزرعة قبل الدعم، وما غطّاه صندوق الطوارئ، وما بقي فيه.') if fund == 'emergency' else None,
             section('الحركات', dmc.Text(sub, c='dimmed', size='sm', mb=6), html.Div(items or [dmc.Text('لا حركات.', c='dimmed')], className='txs'),
                     helper='الحركات المعتّمة وقعت قبل تاريخ الرصيد الافتتاحي ومشمولة فيه.')]

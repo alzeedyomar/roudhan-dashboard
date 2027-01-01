@@ -120,6 +120,20 @@ E.update({
  'التحويلات بين الصناديق': 'Transfers between funds', 'التحويل': 'Transfer', 'وارد': 'In', 'صادر': 'Out', 'كل دخل الشركة يدخل صندوق المزرعة أولاً، ومنه يُحوَّل إلى بقية الصناديق.': 'All company income enters the Farm fund first, and from it is transferred to the other funds.',
  'أمين الصندوق': 'Treasurer', 'أمين الصندوق: يرى كل الصفحات ويحوّل دعماً بين الصناديق': 'Treasurer: sees all pages and moves support between funds',
 })
+E.update({
+ 'إكسل: دخل {} مصروف {}': 'Excel: in {} out {}', 'السجلات: دخل {} مصروف {}': 'Records: in {} out {}', 'فرق صافي {}': 'Net difference {}',
+ 'التفصيل الشهري في صفحة صندوق المزرعة ←': 'Monthly detail on the Farm fund page ←', 'دخل حساب روضان (إجمالي)': 'Roudhan account money in (total)', '− وُزّع على {}': '− Distributed to {}',
+ '= المتبقي لصندوق المزرعة': '= Left for the Farm fund', '− مصروف المزرعة': '− Farm spending', '± فرق غير مفسَّر': '± Unexplained difference', '+ دعم من صندوق الطوارئ': '+ Emergency fund support', '= رصيد المزرعة الآن': '= Farm balance now',
+ 'من حساب روضان إلى الصناديق': 'From the Roudhan account to the funds', 'كل دخل الحساب يدخل أولاً ثم يُوزَّع: ما تبقى هو ما يعيش منه صندوق المزرعة، وإذا نفد غطّاه صندوق الطوارئ.': 'All account income comes in first and is then distributed: what is left is what the Farm fund lives on, and when it runs out the Emergency fund covers it.',
+ 'رصيد المزرعة الآن (بعد دعم الطوارئ)': 'Farm balance now (after Emergency support)', 'صفر = المزرعة استنفدت دخلها وتغطيها الطوارئ': 'Zero = the farm used up its income and Emergency covers it', 'دخل حساب روضان': 'Roudhan account money in',
+ 'وُزّع على الصناديق': 'Distributed to funds', 'المشاريع والطوارئ والبيت والخيرية': 'Projects, Emergency, Home and Charity', 'المتبقي للمزرعة': 'Left for the farm', 'دخل الحساب − التوزيع': 'Account money in − distribution', 'مصروف المزرعة': 'Farm spending',
+ 'دعم الطوارئ للمزرعة': 'Emergency support to the farm', 'تراكمي حتى الآن': 'Cumulative to date', 'تراكمي': 'Cumulative', 'دعم للمزرعة حتى الآن': 'Support to the farm to date',
+ 'شهرياً: من دخل الحساب إلى رصيد المزرعة': 'Monthly: from account money in to the farm balance', 'دخل الحساب − الموزع على الصناديق = المتبقي للمزرعة. منه يُصرف على المزرعة، وإذا نفد يغطي الطوارئ الفرق.': 'Account money in − distributed to funds = left for the farm. The farm spends from it, and when it runs out Emergency covers the difference.',
+ 'كل شهر: رصيد المزرعة قبل الدعم، وما غطّاه صندوق الطوارئ، وما بقي فيه.': 'Each month: the farm balance before support, what the Emergency fund covered, and what is left in it.',
+ 'دخل الحساب': 'Account money in', 'وُزّع للصناديق': 'Distributed to funds', 'فرق غير مفسَّر': 'Unexplained difference', 'دعم الطوارئ': 'Emergency support', 'رصيد المزرعة': 'Farm balance',
+ 'دعم من صندوق الطوارئ': 'Support from the Emergency fund', 'إعادة للطوارئ': 'Returned to Emergency', 'دعم للمزرعة': 'Support to the farm', 'استرداد من المزرعة': 'Recovered from the farm', 'تغطية عجز المزرعة تلقائياً': 'Automatic cover of the farm deficit',
+ 'فرق غير مفسَّر بين الحركات وإكسل': 'Unexplained difference between records and Excel', 'حركات الشهر في السجلات لا تطابق إكسل': 'The month\'s records do not match Excel',
+})
 TPL = []
 EXACT = {}
 for ar_, en_ in E.items():

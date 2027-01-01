@@ -11,6 +11,20 @@ SHORT = {'projects': 'المشاريع', 'farm': 'المزرعة', 'emergency': 
 TYPES = [('support', 'دعم (يُسدَّد لاحقاً)'), ('repay', 'سداد دعم سابق'), ('move', 'تحويل نهائي')]
 
 
+def _waterfall(tx, ti, te, f):
+    dist = lg.distributed_to(tx); ff = lg.farm_flow(tx); sp = ff.out.sum() if len(ff) else 0; cov = ff.cover.sum() if len(ff) else 0
+    allin = float(tx[(tx.kind == 'in') & (tx.tdate >= ('2025-01-01' if lg.y25() else '2026-01-01'))].amount.sum())
+    tot = sum(dist.values())
+    rows = [['دخل حساب روضان (إجمالي)', omr(allin, 0)]] + [['− وُزّع على ' + lg.FUNDS[k], omr(v, 0)] for k, v in dist.items() if abs(v) > .5] + [
+        ['= المتبقي لصندوق المزرعة', omr(allin - tot, 0)], ['− مصروف المزرعة', omr(sp, 0)], ['± فرق غير مفسَّر', omr(ff.unexpl.sum() if len(ff) else 0, 0)], ['+ دعم من صندوق الطوارئ', omr(cov, 0)], ['= رصيد المزرعة الآن', omr(f['farm'] + f['covered'], 0)]]
+    return html.Div([table(['البند', 'ر.ع'], rows, left=0), html.Div(style={'height': 10}), html.Div(_flow_link())])
+
+
+def _flow_link():
+    from dash import dcc
+    return dcc.Link('التفصيل الشهري في صفحة صندوق المزرعة ←', href='/fund/farm', className='more')
+
+
 # ---------------------------------------------------------------- التدفق النقدي الكلي
 def cashflow(user):
     tx = db.txns(); cf = lg.cashflow(tx); f = lg.funds(tx)
@@ -29,6 +43,7 @@ def cashflow(user):
     return page('التدفق النقدي للشركة', 'كل ما دخل حساب روضان وكل ما خرج منه، مستقلاً عن توزيعه على الصناديق. التحويلات بين الصناديق لا تدخل هنا لأنها لا تغيّر رصيد الحساب.',
                 cards([('رصيد الحساب الآن', omr(f['bank'], 0), 'بنك مسقط'), ('إجمالي الدخل', omr(ti, 0), f'منذ {since}', 'ok'), ('إجمالي المصروف', omr(te, 0), f'منذ {since}', 'bad'), ('الصافي', omr(ti - te, 0), f'منذ {since}', 'ok' if ti >= te else 'bad')]),
                 section('شهرياً: دخل ومصروف ورصيد الحساب', chart(fig, ['الشهر', 'دخل', 'مصروف', 'الرصيد'], [[lg.mlabel(m), omr(a, 0), omr(b, 0), omr(c, 0)] for m, a, b, c in zip(cf.ym, cf.income, cf.expense, cf.close)], height=320, label='التدفق النقدي')),
+                section('من حساب روضان إلى الصناديق', _waterfall(tx, ti, te, f), helper='كل دخل الحساب يدخل أولاً ثم يُوزَّع: ما تبقى هو ما يعيش منه صندوق المزرعة، وإذا نفد غطّاه صندوق الطوارئ.'),
                 section('حسب السنة', table(['السنة', 'دخل', 'مصروف', 'الصافي'], yrows, left=1)),
                 html.Div([section('الدخل حسب المصدر', table(['المصدر', 'ر.ع'], src(inc))), section('المصروف حسب البند', table(['البند', 'ر.ع'], src(exp)))], className='two'),
                 section('كل شهر', table(['الشهر', 'أول الشهر', 'دخل', 'مصروف', 'الصافي', 'آخر الشهر'], mrows, left=1)))

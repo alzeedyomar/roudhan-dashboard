@@ -52,6 +52,8 @@ def integrate(who):
     for b in meta['balances']:
         if b['month'] not in have:
             db.run('INSERT INTO months (month,locked,bank_balance,note) VALUES (:m,1,:b,NULL)', m=b['month'], b=b['total'])
+    h26 = (db.get_setting('history') or {}).get('2026') or []
+    meta['bal2026'] = [{'month': m['month'], **{k: float(m[k]) for k in FK}, 'total': float(m['total']), 'income': float(m['income']), 'deductions': float(m['deductions'])} for m in h26 if m['month'] in ('2026-01', '2026-02')]
     meta['excel_end'] = end
     meta['bank_open_2026'] = lg.S('opening_bank')
     meta['gap'] = round(meta['bank_open_2026'] - end, 3)

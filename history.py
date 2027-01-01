@@ -34,6 +34,10 @@ def recon_section():
         ok = abs(calc - b['total']) < .01
         xf = {f: float(lg.fund_ledger(f).query("kind == 'xfer' and ym == @ym").eff.sum()) for f, _ in FK}
         rows.append([lg.mlabel(ym), omr(b['total'], 1), omr(calc, 1), '✓' if ok else '✗ ' + omr(calc - b['total'], 1)] + [omr(xf[f], 1) if abs(xf[f]) > .0005 else '—' for f, _ in FK])
+    for b in y.get('bal2026', []):
+        ym = b['month']; m = tx[tx.tdate.str[:7] == ym]
+        i, o = m[m.kind == 'in'].amount.sum(), m[m.kind == 'out'].amount.sum()
+        rows.append([lg.mlabel(ym), f"إكسل: دخل {omr(b['income'], 1)} مصروف {omr(b['deductions'], 1)}", f'السجلات: دخل {omr(i, 1)} مصروف {omr(o, 1)}', f'فرق صافي {omr((i - o) - (b["income"] - b["deductions"]), 1)}'] + ['—'] * len(FK))
     gap = y['gap']
     return section('دمج 2025 في السجلات والمطابقة', cards([('رصيد الحساب نهاية 2025 (إكسل)', omr(y['excel_end'], 1), None), ('رصيد بداية 2026 في التطبيق', omr(y['bank_open_2026'], 1), None),
                    ('فرق غير مفسَّر', omr(gap, 1), 'يحتاج مراجعة مع كشف البنك', 'bad' if abs(gap) > 1 else 'ok')]),
