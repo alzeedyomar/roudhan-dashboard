@@ -76,6 +76,7 @@ def integrate(who, use_excel_2026=True):
     db.run("DELETE FROM transactions WHERE source IN (:a,:b)", a=SRC, b=SRC26)
     db.run("UPDATE transactions SET cancelled=0 WHERE cancelled=2")
     h26 = (db.get_setting('history') or {}).get('2026') or []
+    old_bank = float(lg.S('opening_bank')) + float(db.q("SELECT COALESCE(SUM(CASE WHEN kind='in' THEN amount ELSE -amount END),0) v FROM transactions WHERE tdate>='2026-01-01' AND source NOT IN ('Excel 2025','Excel 2026') AND COALESCE(cancelled,0) IN (0,2)").iloc[0, 0])
     if use_excel_2026 and h26:
         rows26 = [m for m in h26 if m['month'] in ('2026-01', '2026-02')]
         tx26 = build26(rows26)
@@ -94,8 +95,12 @@ def integrate(who, use_excel_2026=True):
     meta['excel_end'] = end
     meta['excel26'] = use_excel_2026
     meta['bank_open_2026'] = end if use_excel_2026 else lg.S('opening_bank')
-    meta['gap'] = round(meta['bank_open_2026'] - end, 3)
+    meta['gap'] = round(lg.S('opening_bank') - end, 3)
+    meta['bank_adj'] = 0.0
     db.set_setting('y2025', meta)
+    if use_excel_2026:
+        meta['bank_adj'] = round(old_bank - lg.bank_balance(), 3)   # فرق إكسل عن البنك في يناير وفبراير: يُبقي رصيد الحساب مطابقاً للبنك ويظهر بنداً غير مفسَّر
+        db.set_setting('y2025', meta)
     db.log(who, f'دمج سجل 2025 في السجلات: {len(tx)} حركة. فرق رصيد البنك بين نهاية 2025 وبداية 2026: {meta["gap"]}')
     return len(tx), meta
 

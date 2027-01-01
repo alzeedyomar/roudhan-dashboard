@@ -67,6 +67,7 @@ def bank_open(ym, tx):
     if y:
         base_d, base = ('2025-01', y['opening']) if ym < '2026-01' else ('2026-01', y['bank_open_2026'])
         prev = tx[(tx.tdate.str[:7] >= base_d) & (tx.tdate.str[:7] < ym)]
+        if ym >= '2026-03': base += y.get('bank_adj', 0.0)
     else:
         base, prev = S('opening_bank'), tx[tx.tdate.str[:7] < ym]
     return base + prev[prev.kind == 'in'].amount.sum() - prev[prev.kind == 'out'].amount.sum()
@@ -74,7 +75,7 @@ def bank_open(ym, tx):
 def bank_balance(tx=None):
     tx = db.txns() if tx is None else tx
     if y25(): tx = tx[tx.tdate >= '2026-01-01']
-    return float((y25()['bank_open_2026'] if y25() else S('opening_bank')) + tx.loc[tx.kind == 'in', 'amount'].sum() - tx.loc[tx.kind == 'out', 'amount'].sum())
+    return float((y25()['bank_open_2026'] + y25().get('bank_adj', 0.0) if y25() else S('opening_bank')) + tx.loc[tx.kind == 'in', 'amount'].sum() - tx.loc[tx.kind == 'out', 'amount'].sum())
 
 def funds(tx=None, today=None):
     tx = db.txns() if tx is None else tx

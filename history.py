@@ -38,9 +38,9 @@ def recon_section():
         ym = b['month']; m = tx[tx.tdate.str[:7] == ym]
         i, o = m[m.kind == 'in'].amount.sum(), m[m.kind == 'out'].amount.sum()
         rows.append([lg.mlabel(ym), f"إكسل: دخل {omr(b['income'], 1)} مصروف {omr(b['deductions'], 1)}", f'السجلات: دخل {omr(i, 1)} مصروف {omr(o, 1)}', f'فرق صافي {omr((i - o) - (b["income"] - b["deductions"]), 1)}'] + ['—'] * len(FK))
-    gap = y['gap']
-    return section('دمج 2025 في السجلات والمطابقة', cards([('رصيد الحساب نهاية 2025 (إكسل)', omr(y['excel_end'], 1), None), ('رصيد بداية 2026 في التطبيق', omr(y['bank_open_2026'], 1), None),
-                   ('فرق غير مفسَّر', omr(gap, 1), 'يحتاج مراجعة مع كشف البنك', 'bad' if abs(gap) > 1 else 'ok')]),
+    gap = y.get('bank_adj', 0.0) or y['gap']
+    return section('دمج 2025 في السجلات والمطابقة', cards([('رصيد الحساب نهاية 2025 (إكسل)', omr(y['excel_end'], 1), None), ('رصيد بداية 2026 في التطبيق', omr(y['bank_open_2026'], 1), 'من إكسل' if y.get('excel26') else 'من البنك'),
+                   ('فرق إكسل عن البنك' if y.get('bank_adj') else 'فرق غير مفسَّر', omr(gap, 1), 'مُرحَّل في رصيد الحساب من مارس 2026 ليطابق البنك، ويحتاج مراجعة مع كشف البنك', 'bad' if abs(gap) > 1 else 'ok')]),
                    table(['الشهر', 'الحساب في إكسل', 'الحساب من الحركات', 'مطابقة'] + [lb for _, lb in FK], rows, left=1),
                    dmc.Text('الأعمدة الأخيرة تحويلات بين الصناديق وردت في إكسل دون تفصيل. كل فرق يظهر في حركة الصندوق باسم «تحويل بين الصناديق (مطابقة مع إكسل)».', c='dimmed', size='sm', mt=6),
                    helper='كل بند من 2025 حركة حقيقية في السجلات والتقارير. مساهمات الأعضاء تبقى في السجل الفردي أدناه.')

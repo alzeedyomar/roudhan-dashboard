@@ -489,7 +489,7 @@ def y25_status():
     y = lg.y25()
     if y:
         n = int(db.q("SELECT COUNT(*) n FROM transactions WHERE source IN ('Excel 2025','Excel 2026')").iloc[0, 0])
-        return f'مدمج: {n} حركة من 2025. رصيد نهاية 2025 في إكسل {omr(y["excel_end"], 1)} وبداية 2026 في التطبيق {omr(y["bank_open_2026"], 1)}، الفرق {omr(y["gap"], 1)}.'
+        return f'مدمج: {n} حركة من 2025. رصيد نهاية 2025 في إكسل {omr(y["excel_end"], 1)} وبداية 2026 في التطبيق {omr(y["bank_open_2026"], 1)}، الفرق {omr(y["gap"], 1)}. فرق إكسل عن البنك المُرحَّل: {omr(y.get("bank_adj", 0), 1)}.'
     return 'غير مدمج. سجل 2025 ' + ('مستورد وجاهز للدمج.' if (db.get_setting('history') or {}).get('2025') else 'غير مستورد بعد، استورده أولاً.')
 
 
@@ -504,7 +504,7 @@ def y25_apply(go, off, use26):
         n, meta = y2025.integrate(current_user.username, bool(use26))
     except (ValueError, AssertionError) as exc:
         return note(str(exc) or 'تعذّر الدمج، لم يتغير شيء.', 'red')
-    return note(f'تم دمج {n} حركة من 2025. فرق رصيد البنك بين نهاية 2025 وبداية 2026: {omr(meta["gap"], 3)} ر.ع. راجعه في «سجل 2025».', 'green')
+    return note(f'تم دمج {n} حركة من 2025. فرق إكسل عن البنك المُرحَّل من مارس 2026: {omr(meta.get("bank_adj", 0), 3)} ر.ع (حتى يبقى رصيد الحساب مطابقاً للبنك). راجعه في «سجل 2025».', 'green')
 
 
 @callback(Output('open-out', 'children'), Input('open-save', 'n_clicks'), State('open-month', 'value'), State('open-reason', 'value'), prevent_initial_call=True)

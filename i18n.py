@@ -121,6 +121,10 @@ E.update({
  'أمين الصندوق': 'Treasurer', 'أمين الصندوق: يرى كل الصفحات ويحوّل دعماً بين الصناديق': 'Treasurer: sees all pages and moves support between funds',
 })
 E.update({
+ 'فرق إكسل عن البنك': 'Excel vs bank difference', 'من إكسل': 'From Excel', 'من البنك': 'From the bank', 'مُرحَّل في رصيد الحساب من مارس 2026 ليطابق البنك، ويحتاج مراجعة مع كشف البنك': 'Carried in the account balance from March 2026 so it matches the bank; needs review against the bank statement',
+ 'فرق إكسل عن البنك المُرحَّل: {}.': 'Excel vs bank difference carried: {}.',
+ 'رصيد الحساب من مارس 2026 يتضمن فرقاً مُرحَّلاً قدره {} ر.ع بين إكسل وكشف البنك في يناير وفبراير 2026، حتى يطابق رصيد البنك الفعلي.': 'From March 2026 the account balance includes a carried difference of {} OMR between Excel and the bank statement in Jan and Feb 2026, so that it matches the real bank balance.',
+ 'تم دمج {} حركة من 2025. فرق إكسل عن البنك المُرحَّل من مارس 2026: {} ر.ع (حتى يبقى رصيد الحساب مطابقاً للبنك). راجعه في «سجل 2025».': 'Integrated {} transactions from 2025. Excel vs bank difference carried from March 2026: {} OMR (so the account balance stays equal to the bank). Review it in the "2025 record" page.',
  'اعتمد إكسل لشهري يناير وفبراير 2026 بدل حركات البنك لهذين الشهرين (تُحفظ حركات البنك ملغاة للمراجعة)': 'Use Excel for Jan and Feb 2026 instead of the bank lines for those two months (bank lines are kept cancelled for review)', 'إكسل 2026: {}': 'Excel 2026: {}', 'إكسل 2026': 'Excel 2026', 'كريم ونويد': 'Kareem and Naveed', 'فورد': 'Ford',
  'إكسل: دخل {} مصروف {}': 'Excel: in {} out {}', 'السجلات: دخل {} مصروف {}': 'Records: in {} out {}', 'فرق صافي {}': 'Net difference {}',
  'التفصيل الشهري في صفحة صندوق المزرعة ←': 'Monthly detail on the Farm fund page ←', 'دخل حساب روضان (إجمالي)': 'Roudhan account money in (total)', '− وُزّع على {}': '− Distributed to {}',
