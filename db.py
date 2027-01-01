@@ -52,6 +52,11 @@ def init():
             ttype VARCHAR(8) DEFAULT 'support', reason TEXT, cancelled INTEGER DEFAULT 0, created_by VARCHAR(60), created_at VARCHAR(25))'''))
         c.execute(text(f'''CREATE TABLE IF NOT EXISTS scenarios (
             id {PK}, name VARCHAR(60), inputs TEXT, created_by VARCHAR(60))'''))
+    try:
+        with engine.begin() as c:
+            c.execute(text('ALTER TABLE updates ADD COLUMN snap TEXT'))
+    except Exception:
+        pass
 
 
 def q(sql, **p):
@@ -151,7 +156,7 @@ def import_seed(seed, replace=True, who='استيراد'):
         if replace and 'updates' in seed:
             c.execute(text('DELETE FROM updates'))
         for u in seed.get('updates', []) if replace else []:
-            c.execute(text('INSERT INTO updates (udate,month,note,bank_balance,n_rows,created_by,created_at) VALUES (:udate,:month,:note,:bank_balance,:n_rows,:created_by,:created_at)'), {'udate': u.get('udate'), 'month': u.get('month'), 'note': u.get('note') or '', 'bank_balance': u.get('bank_balance') or None, 'n_rows': int(u.get('n_rows') or 0), 'created_by': u.get('created_by') or '', 'created_at': u.get('created_at') or ''})
+            c.execute(text('INSERT INTO updates (udate,month,note,bank_balance,n_rows,created_by,created_at,snap) VALUES (:udate,:month,:note,:bank_balance,:n_rows,:created_by,:created_at,:snap)'), {'snap': u.get('snap') or None, 'udate': u.get('udate'), 'month': u.get('month'), 'note': u.get('note') or '', 'bank_balance': u.get('bank_balance') or None, 'n_rows': int(u.get('n_rows') or 0), 'created_by': u.get('created_by') or '', 'created_at': u.get('created_at') or ''})
     for k, v in seed.get('settings', {}).items():
         set_setting(k, v)
     log(who, f"استيراد بيانات: {len(seed.get('transactions', []))} معاملة و{len(seed.get('members', []))} عضواً")
@@ -163,7 +168,7 @@ def export_all():
             'settings': {r.k: json.loads(r.v) for r in q('SELECT k,v FROM settings').itertuples()},
             'transfers': transfers(True).drop(columns=['id']).to_dict('records'),
             'actions': q('SELECT title,detail,due,status,created_by,created_at,done_at FROM actions ORDER BY id').fillna('').to_dict('records'),
-            'updates': q('SELECT udate,month,note,bank_balance,n_rows,created_by,created_at FROM updates ORDER BY id').fillna('').to_dict('records')}
+            'updates': q('SELECT udate,month,note,bank_balance,n_rows,created_by,created_at,snap FROM updates ORDER BY id').fillna('').to_dict('records')}
 
 
 def has_data():

@@ -250,6 +250,17 @@ def setup(server):
         return Response(json.dumps(db.export_all(), ensure_ascii=False), mimetype='application/json',
                         headers={'Content-Disposition': f'attachment; filename=roudhan-backup-{dt.date.today():%Y-%m-%d}.json'})
 
+    @server.get('/admin/update/<int:uid>.pdf')
+    def update_pdf(uid):
+        if not is_admin():
+            abort(403)
+        import json, pdfreport, i18n
+        r = db.one('SELECT snap,udate FROM updates WHERE id=:i', i=uid)
+        if not r or not r[0]:
+            abort(404)
+        en = i18n.lang() == 'en'
+        return Response(pdfreport.build(json.loads(r[0]), en), mimetype='application/pdf', headers={'Content-Disposition': f'inline; filename=roudhan-update-{r[1]}.pdf'})
+
     @server.get('/admin/report')
     def report_xlsx():
         if not is_admin():

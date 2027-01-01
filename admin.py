@@ -223,7 +223,7 @@ def prepare(date_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, fo
         bank = money(bank)
         if bank != cash and not (reason or '').strip():
             errors.append(f'البنك يُظهر {omr(bank, 3)} والسجلات تعطي {omr(cash, 3)}. صحّح الفرق {omr(bank - cash, 3)} أو اكتب السبب في الخطوة 5.')
-    return dict(errors=list(dict.fromkeys(errors)), warnings=list(dict.fromkeys(warnings)), rows=rows, month=month, date=udate, cash=cash, bank=bank, lock=bool(lock), note=(note_text or '').strip()[:500], action=(action or '').strip()[:200])
+    return dict(errors=list(dict.fromkeys(errors)), warnings=list(dict.fromkeys(warnings)), rows=rows, month=month, date=udate, cash=cash, bank=bank, lock=bool(lock), note=(note_text or '').strip()[:500], action=(action or '').strip()[:200], reason=(reason or '').strip()[:300])
 
 
 FORM = [State('mu-date', 'value'), State({'type': 'mp-on', 'k': ALL}, 'checked'), State({'type': 'mp-on', 'k': ALL}, 'id'), State({'type': 'mp-amt', 'k': ALL}, 'value'),
@@ -281,8 +281,37 @@ def publish(_, *form):
         c.execute(text('INSERT INTO updates (udate,month,note,bank_balance,n_rows,created_by,created_at) VALUES (:d,:m,:n,:b,:k,:by,:t)'), {'d': r['date'], 'm': m, 'n': r['note'], 'b': float(r['bank']), 'k': len(r['rows']), 'by': who, 't': db.now()})
         if r['action']:
             c.execute(text("INSERT INTO actions (title,detail,due,status,created_by,created_at) VALUES (:t,:d,'','open',:by,:c)"), {'t': r['action'], 'd': f'من تحديث {r["date"]}', 'by': who, 'c': db.now()})
+    try:
+        import json
+        sn = snapshot(r, who)
+        db.run('UPDATE updates SET snap=:s WHERE id=(SELECT MAX(id) FROM updates)', s=json.dumps(sn, ensure_ascii=False))
+        uid = int(db.q('SELECT MAX(id) n FROM updates').iloc[0, 0])
+    except Exception:
+        uid = None
     db.log(who, f'نشر تحديث {r["date"]}: {len(r["rows"])} حركة، الرصيد {omr(r["cash"], 3)}، البنك {omr(r["bank"], 3)}')
-    return note(f'نُشر تحديث {r["date"]}' + (f' وقُفل {lg.mlabel(m)}.' if r['lock'] else '. الشهر ما زال مفتوحاً لتحديث آخر.'), 'green', 'تم'), True
+    msg = f'نُشر تحديث {r["date"]}' + (f' وقُفل {lg.mlabel(m)}.' if r['lock'] else '. الشهر ما زال مفتوحاً لتحديث آخر.')
+    return note(html.Div([msg, html.Br(), html.A('تنزيل التحديث PDF (صفحة واحدة)', href=f'/admin/update/{uid}.pdf', target='_blank', className='more')] if uid else msg), 'green', 'تم'), True
+
+
+def snapshot(r, who):
+    """لقطة التحديث وقت النشر: منها يُبنى ملف PDF من صفحة واحدة."""
+    import json
+    f = lg.funds(); st = lg.member_status(); late = st[(st.balance < -0.0005) & st.active]
+    rows = [dict(kind=x['kind'], cat=lg.cat_label(x['category']), party=(x['party'] or x['member'] or ''), amount=float(x['amount'])) for x in r['rows']]
+    fs = []
+    for k in lg.FUND_ORDER:
+        bal = f['farm'] + f['covered'] if k == 'farm' else f[k]
+        sub = ('تغطّيه الطوارئ ' + lg.n3(f['covered']) if k == 'farm' and f['covered'] else '')
+        fs.append(dict(name=lg.FUNDS[k], bal=float(bal), sub=sub))
+    alerts = []
+    if f['emergency'] < 3000:
+        alerts.append(f'الطوارئ مستنزفة لتغطية عجز المزرعة. المتبقي {omr(f["emergency"], 1)} من 3,000 ر.ع.')
+    for o in lg.overdue_fixed():
+        alerts.append(f"{o['item']['name']} ({lg.mlabel(o['month'])}): حلّ موعده ولم يُسجَّل.")
+    return dict(date=r['date'], month=r['month'], month_label=lg.mlabel(r['month']), by=who, bank=float(r['bank']), cash=float(r['cash']), reason=(r.get('reason') or ''), rows=rows,
+                **{'in': sum(x['amount'] for x in rows if x['kind'] == 'in'), 'out': sum(x['amount'] for x in rows if x['kind'] == 'out')}, funds=fs,
+                paid=[x['member'] for x in r['rows'] if x['category'] == 'members'], late=[dict(name=m.name, late=float(-m.balance)) for m in late.itertuples()],
+                note=r['note'], action=r['action'], alerts=alerts, created=db.now())
 
 
 # ---------------------------------------------------------------- تصحيح حركة
@@ -455,6 +484,7 @@ def data(user):
                 dmc.Checkbox(id='import-sure', label='استبدل كل بيانات الشركة في التطبيق بهذا الملف', mt='sm', checked=not has), html.Div(id='import-out'), helper='حسابات الدخول وسجل التغييرات تبقى كما هي.'),
         section('استيراد سجل 2025', dcc.Upload(id='hist-file', children=html.Div('اختر ملف roudhan_history_2025.json أو أسقطه هنا'), accept='.json', max_size=5_000_000, style={'border': '1px dashed #999', 'borderRadius': 8, 'padding': 24, 'textAlign': 'center', 'cursor': 'pointer'}), html.Div(id='hist-out'),
                 helper='يضيف سجل 2025 (الأرصدة والدخل والخصومات والملاحظات) دون تغيير أي حركة.'),
+        section('أرشيف التحديثات (PDF)', html.Div(updates_archive(), className='txs'), helper='كل تحديث منشور له ملف PDF من صفحة واحدة يُحفظ وقت النشر.'),
         section('دمج 2025 في السجلات', dmc.Text(y25_status(), size='sm', mb=8), dmc.Checkbox(id='y25-26', label='اعتمد إكسل لشهري يناير وفبراير 2026 بدل حركات البنك لهذين الشهرين (تُحفظ حركات البنك ملغاة للمراجعة)', checked=True, mb='sm'), dmc.Group([dmc.Button('دمج 2025 الآن', id='y25-go', variant='filled'), dmc.Button('فك الدمج', id='y25-off', variant='default')]), html.Div(id='y25-out'),
                 helper='ينشئ حركات شهرية حقيقية من سجل 2025 المستورد، ويبدأ الصناديق من 1 يناير 2025. لا يغيّر أي حركة 2026 ولا أرصدة الصناديق الحالية. يمكن تكراره أو فكه بأمان.'),
         section('إعادة فتح شهر', dmc.Group([dmc.TextInput(id='open-month', placeholder='2026-12', w=130, **{'aria-label': 'الشهر'}), dmc.TextInput(id='open-reason', placeholder='السبب', w=300, **{'aria-label': 'السبب'}), dmc.Button('أعد الفتح', id='open-save', variant='default')]),
@@ -498,6 +528,13 @@ def import_history(contents):
     db.set_setting('history', h)
     db.log(current_user.username, f'استيراد سجل السنوات السابقة ({", ".join(h)})')
     return note('تم استيراد السجل. افتح «سجل 2025».', 'green')
+
+
+def updates_archive():
+    u = db.q('SELECT id,udate,month,n_rows,created_by,snap FROM updates ORDER BY udate DESC, id DESC LIMIT 30')
+    rows = [html.Div([html.Div([html.Div(f'{r.udate} · {lg.mlabel(r.month)}', className='tx-cat'), html.Div(f'{int(r.n_rows or 0)} حركة · {r.created_by}', className='tx-sub')], className='tx-main'),
+                      html.A('PDF', href=f'/admin/update/{int(r.id)}.pdf', target='_blank', className='more') if isinstance(r.snap, str) and r.snap else html.Span('—', className='tx-sub')], className='tx') for r in u.itertuples()]
+    return rows or [dmc.Text('لا تحديثات منشورة بعد.', c='dimmed')]
 
 
 def y25_status():
