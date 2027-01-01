@@ -64,7 +64,7 @@ def money(user):
 
 
 def members(user):
-    tx = db.txns(); ym = lg.cur_month(); st = lg.member_status(ym, tx)
+    tx = db.txns(); ym = lg.cur_month(); st = lg.member_status(tx=tx)
     rows = [[r.name, n3(r.monthly), str(r.months), n3(r.due), n3(r.paid), gain(r.balance, signed(r.balance, 1) if abs(r.balance) > .0005 else 'مسدّد'), n3(r.hist2025), n3(r.total)] for r in st.itertuples()]
     mx = lg.member_matrix(2026, tx).reindex(columns=range(1, 13), fill_value=0)
     mrows = [[n] + ['' if v == 0 else n3(v) for v in r] for n, r in mx.iterrows()]

@@ -32,7 +32,7 @@ def send(text, subject='شركة روضان'):
 
 def reminders_text(today=None):
     today = today or dt.date.today(); ym = lg.cur_month(today)
-    st = lg.member_status(ym); st = st[st.active]
+    st = lg.member_status(); st = st[st.active]
     late = st[st.balance < -0.0005]
     paid_this = lg.member_matrix(today.year)
     lines = [f'تذكير مساهمات شركة روضان — {lg.mlabel(ym)}']

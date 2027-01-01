@@ -7,7 +7,7 @@ from flask_login import current_user
 import auth, db, logic as lg, notify
 from ui import cards, grid, note, omr, page, section, table
 
-CATS_ENTRY = [k for k in lg.CATS if k != 'members']
+CATS_ENTRY = list(lg.CATS)
 LABELS = {k: v[0] for k, v in lg.CATS.items()}
 import i18n
 BY_LABEL = {v: k for k, v in LABELS.items()}
@@ -45,7 +45,7 @@ def select_col(field, name, values, **kw):
 
 
 def blank():
-    return dict(category=i18n.tr(LABELS['farm']), day='', member='', party='', amount=None, note='')
+    return dict(sign='−', category=i18n.tr(LABELS['farm']), day='', member='', party='', amount=None, note='')
 
 
 # ---------------------------------------------------------------- التحديث الشهري
@@ -59,16 +59,18 @@ def tick(kind, key, name, sub, amount, checked, hint=None):
                      dmc.NumberInput(id={'type': kind + '-amt', 'k': key}, value=amount, min=0, decimalScale=3, hideControls=True, w=104, suffix=' ر.ع')], className='tick' + ('' if checked else ' off'))
 
 
-def ticks_for(month):
+def ticks_for(month, udate=None):
     """صفوف التأشير لشهر معين. ما سُجّل سابقاً في الشهر (تحديث سابق) يظهر غير مؤشّر."""
     done = db.txns(); done = done[done.tdate.str[:7] == month]
-    a = lg.member_status(month)
+    ud = dt.date.fromisoformat(udate) if udate else dt.date.today()
+    a = lg.member_status(lg.last_due_month(ud)); a['active'] = a.active
     act = a[a.active & (a.monthly > 0)]
+    dd = lg.due_date(month); dnote = f'يحل موعده {dd}' if dd > ud else f'حلّ موعده {dd}'
     paid = done[done.category == 'members'].groupby('member').amount.sum().to_dict()
     mrows = []
     for r in act.itertuples():
         p = float(paid.get(r.name, 0)); left = max(0.0, float(r.monthly) - p)
-        sub = (f'التزام {lg.n3(r.monthly)} · متأخر {lg.n3(-r.balance)}' if r.balance < -0.0005 else f'التزام {lg.n3(r.monthly)}')
+        sub = (f'التزام {lg.n3(r.monthly)} · متأخر {lg.n3(-r.balance)} · {dnote}' if r.balance < -0.0005 else f'التزام {lg.n3(r.monthly)} · {dnote}')
         if p:
             sub = f'سدّد {lg.n3(p)} هذا الشهر'
         mrows.append(tick('mp', r.name, r.name, sub, left if p else float(r.monthly), left > 0))
@@ -91,6 +93,8 @@ def alerts(d):
     f = lg.funds(); out = []
     if f['emergency'] < 3000:
         out.append(note(f'الطوارئ مستنزفة لتغطية عجز المزرعة. المتبقي {omr(f["emergency"], 1)} من 3,000 ر.ع.', 'red'))
+    for o in lg.overdue_fixed():
+        out.append(note(f"{o['item']['name']} ({lg.mlabel(o['month'])}): حلّ موعده {lg.due_date(o['month'])} ولم يُسجَّل في أي تحديث.", 'yellow'))
     gas = recur.by_id('gas')
     if gas and gas.get('end'):
         out.append(note(f'عقد إيجار محل الغاز ينتهي {lg.mlabel(gas["end"])} ويُفقد الدخل {omr(gas["amount"], 1)} ر.ع شهرياً.', 'yellow'))
@@ -101,7 +105,7 @@ def alerts(d):
 @auth.admin_only
 def redraw_ticks(d):
     try:
-        return ticks_for(parse_date(d)[:7])
+        ud = parse_date(d); return ticks_for(ud[:7], ud)
     except ValueError:
         return [note('اختر تاريخ التحديث.')]
 
@@ -125,9 +129,9 @@ def update(user):
         html.Div([dmc.DateInput(id='mu-date', label='تاريخ هذا التحديث', value=today, valueFormat='YYYY-MM-DD', maxDate=today, w=200, clearable=False), html.Div(id='mu-live', className='live')], className='mu-top'),
         html.Div(id='mu-alerts'),
         html.Div(id='mu-ticks'),
-        section('4. دخل أو مصروف آخر', grid('mu-entries', [select_col('category', 'البند', [i18n.tr(LABELS[k]) for k in CATS_ENTRY], width=230), dict(field='day', headerName='اليوم', width=80, **edit), select_col('member', 'العضو (اختياري)', [''] + list(mem.name), width=140),
+        section('4. دخل أو مصروف آخر', grid('mu-entries', [select_col('sign', '+ دخل / − مصروف', ['+', '−'], width=110), select_col('category', 'البند', [i18n.tr(LABELS[k]) for k in CATS_ENTRY], width=230), dict(field='day', headerName='اليوم', width=80, **edit), select_col('member', 'العضو (اختياري)', [''] + list(mem.name), width=140),
                                   dict(field='party', headerName='الطرف / المستفيد', width=170, **edit), dict(field='amount', headerName='المبلغ', width=120, **edit), dict(field='note', headerName='ملاحظة', flex=1, minWidth=200, **edit)], [blank()], **small),
-                dmc.Button('أضف سطراً', id='mu-add', variant='default', mt='sm'), helper='للمشاريع والخيرية والبيت والمصاريف غير المعتادة. الصندوق يتحدد من البند. اليوم اختياري (الافتراضي تاريخ التحديث). اترك المبلغ فارغاً لتخطي السطر.'),
+                dmc.Button('أضف سطراً', id='mu-add', variant='default', mt='sm'), helper='لأي دخل أو مصروف غير ثابت. اختر الإشارة: + للدخل و − للمصروف، ثم البند وأضف العضو إن كان سداداً منه (دفعة إضافية تُخفض متأخراته تلقائياً). يجب أن تطابق الإشارة نوع البند. الصندوق يتحدد من البند. اليوم اختياري (الافتراضي تاريخ التحديث).'),
         section('5. مطابقة البنك', dmc.NumberInput(id='mu-bank', label='رصيد تطبيق البنك في هذا التاريخ (ر.ع)', value=None, decimalScale=3, thousandSeparator=',', w=280), dmc.TextInput(id='mu-reason', label='السبب، فقط إن اختلف البنك عن السجلات', mt='sm')),
         section('6. ملاحظات وإجراءات', dmc.Textarea(id='mu-note', label='ملاحظات هذا التحديث (اختياري)', placeholder='مثال: طلال وعد بالسداد الأسبوع القادم', autosize=True, minRows=2), dmc.TextInput(id='mu-action', label='إجراء جديد من هذا التحديث (اختياري)', placeholder='مثال: متابعة سداد طلال', mt='sm'),
                 dmc.Checkbox(id='mu-lock', label='هذا آخر تحديث للشهر: اقفل الشهر', mt='sm'), helper='الملاحظات تظهر في الرئيسية. الإجراء يُضاف إلى «الإجراءات». الشهر المقفل لا يقبل تحديثاً جديداً حتى يُعاد فتحه.'),
@@ -177,6 +181,8 @@ def prepare(date_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, fo
     paid_m = already[already.category == 'members'].groupby('member').amount.sum().to_dict(); due_m = db.members().set_index('name').monthly.to_dict()
     for r in rows:
         if r['category'] == 'members':
+            if r.get('_entry'):
+                continue
             tot = float(paid_m.get(r['member'], 0)) + float(r['amount'])
             if tot > float(due_m.get(r['member'], 0)) + 0.0005:
                 warnings.append(f'«{r["member"]}» سيصبح مدفوعه هذا الشهر {lg.n3(tot)} وهو أكثر من التزامه {lg.n3(due_m.get(r["member"], 0))}.')
@@ -190,12 +196,21 @@ def prepare(date_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, fo
         if e.get('amount') in (None, ''):
             continue
         cat = BY_LABEL.get(e.get('category'))
-        if not cat or cat == 'members':
+        if not cat:
             errors.append(f"'{e.get('category')}' بند غير معروف."); continue
+        sg = str(e.get('sign') or '').strip()[:1]
+        want = '+' if lg.CATS[cat][1] == 'in' else '−'
+        if sg in ('-', '–', '—'): sg = '−'
+        if sg not in ('+', '−'):
+            errors.append(f'«{LABELS[cat]}»: اختر الإشارة + للدخل أو − للمصروف.'); continue
+        if sg != want:
+            errors.append(f'«{LABELS[cat]}» بند {"دخل" if want == "+" else "مصروف"} لكنك اخترت {"+ دخل" if sg == "+" else "− مصروف"}. غيّر الإشارة أو اختر بنداً آخر.'); continue
+        if cat == 'members' and not e.get('member'):
+            errors.append('اختر العضو لسطر مساهمة الأعضاء.'); continue
         day = str(e.get('day') or '').strip()
         if day and not (day.isdigit() and 1 <= int(day) <= 28):
             errors.append('اليوم يكون بين 1 و28.'); continue
-        add(cat, e['amount'], member=e.get('member'), party=e.get('party'), note=e.get('note'), day=day.zfill(2) if day else None)
+        add(cat, e['amount'], member=e.get('member'), party=(e.get('party') or (e.get('member') if cat == 'members' else '')), note=e.get('note'), day=day.zfill(2) if day else None)
         if rows: rows[-1]['_entry'] = True
         if not (e.get('note') or '').strip() and cat in ('char', 'home', 'event', 'unk', 'small'):
             warnings.append(f'«{LABELS[cat]}» بلا ملاحظة.')

@@ -121,6 +121,13 @@ E.update({
  'أمين الصندوق': 'Treasurer', 'أمين الصندوق: يرى كل الصفحات ويحوّل دعماً بين الصناديق': 'Treasurer: sees all pages and moves support between funds',
 })
 E.update({
+ 'التزام {} · متأخر {} · يحل موعده {}': 'Commitment {} · Overdue {} · Due on {}', 'التزام {} · متأخر {} · حلّ موعده {}': 'Commitment {} · Overdue {} · Was due on {}', 'التزام {} · حلّ موعده {}': 'Commitment {} · Was due on {}',
+ '+ دخل / − مصروف': '+ In / − Out', 'لأي دخل أو مصروف غير ثابت. اختر الإشارة: + للدخل و − للمصروف، ثم البند وأضف العضو إن كان سداداً منه (دفعة إضافية تُخفض متأخراته تلقائياً). يجب أن تطابق الإشارة نوع البند. الصندوق يتحدد من البند. اليوم اختياري (الافتراضي تاريخ التحديث).': 'For any non-fixed money in or out. Choose the sign: + for money in and − for money out, then the item, and add the member if it is a payment from them (an extra payment reduces their arrears automatically). The sign must match the item type. The fund is set by the item. The day is optional (default is the update date).',
+ 'يحل موعده {}': 'Due on {}', 'حلّ موعده {}': 'Was due on {}', 'التزام {} · يحل موعده {}': 'Commitment {} · Due on {}',
+ '{}: حلّ موعده {} ولم يُسجَّل في أي تحديث.': '{}: was due on {} and is not recorded in any update.',
+ 'اختر الإشارة + للدخل أو − للمصروف.': 'Choose + for money in or − for money out.', 'اختر العضو لسطر مساهمة الأعضاء.': 'Choose the member for a member-contribution line.',
+ 'دخل ثابت غير مسجّل: {}': 'Fixed income not recorded: {}', 'مصروف ثابت غير مسجّل: {}': 'Fixed expense not recorded: {}',
+ 'حلّ موعده في {} ولم يدخل في أي تحديث. المبلغ {} ر.ع.': 'Was due on {} and is not in any update. Amount {} OMR.',
  'فرق إكسل عن البنك': 'Excel vs bank difference', 'من إكسل': 'From Excel', 'من البنك': 'From the bank', 'مُرحَّل في رصيد الحساب من مارس 2026 ليطابق البنك، ويحتاج مراجعة مع كشف البنك': 'Carried in the account balance from March 2026 so it matches the bank; needs review against the bank statement',
  'فرق إكسل عن البنك المُرحَّل: {}.': 'Excel vs bank difference carried: {}.',
  'رصيد الحساب من مارس 2026 يتضمن فرقاً مُرحَّلاً قدره {} ر.ع بين إكسل وكشف البنك في يناير وفبراير 2026، حتى يطابق رصيد البنك الفعلي.': 'From March 2026 the account balance includes a carried difference of {} OMR between Excel and the bank statement in Jan and Feb 2026, so that it matches the real bank balance.',

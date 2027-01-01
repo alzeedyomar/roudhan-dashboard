@@ -49,7 +49,7 @@ def n1(x): return f'{x:,.1f}'
 
 DEFAULTS = {'home_alloc': 50, 'charity_alloc': 20, 'fund_base_date': '2026-03-01',
             'fund_base': {'home': 161, 'charity': 140, 'projects': 7010, 'emergency': 3000, 'cow': 0, 'farm': 711.5},
-            'opening_bank': 11783.039, 'reminder_days': '1,10,20'}
+            'opening_bank': 11783.039, 'reminder_days': '1,10,20', 'due_day': 30, 'overdue_from': '2027-01'}
 def S(k): return db.get_setting(k, DEFAULTS.get(k))
 
 def signed(df):
@@ -120,9 +120,32 @@ def farm_monthly(tx=None):
     return pd.DataFrame(rows)
 
 # ---------- members
+def due_date(ym):
+    """آخر موعد لسداد مساهمة الشهر والمصروف الثابت: اليوم 30 (أو آخر يوم في الشهر الأقصر)."""
+    y, m = map(int, ym.split('-')); import calendar
+    return dt.date(y, m, min(int(S('due_day') or 30), calendar.monthrange(y, m)[1]))
+
+def last_due_month(today=None):
+    """آخر شهر حلّ موعد استحقاقه. شهر لم يبلغ يوم 30 بعد لا يُعدّ متأخراً."""
+    t = today or dt.date.today(); ym = cur_month(t)
+    return ym if t >= due_date(ym) else str(pd.Period(ym, 'M') - 1)
+
+def overdue_fixed(today=None, tx=None):
+    """بنود ثابتة حلّ موعدها ولم تُسجَّل في أي تحديث: (شهر، بند)."""
+    import recur
+    tx = db.txns() if tx is None else tx; today = today or dt.date.today(); last = last_due_month(today); start = S('overdue_from'); out = []
+    if last < start: return out
+    for ym in months_between(start, last):
+        d = tx[tx.tdate.str[:7] == ym]; done = {(x.category, x.party) for x in d.itertuples()}
+        for kind in ('in', 'out'):
+            for i in recur.due(ym, kind):
+                if float(i['amount']) > 0 and (i['cat'], i.get('party') or i['name']) not in done:
+                    out.append(dict(month=ym, item=i, kind=kind))
+    return out
+
 def member_status(as_of=None, tx=None, mem=None):
     tx = db.txns() if tx is None else tx; mem = db.members() if mem is None else mem
-    as_of = as_of or cur_month()
+    as_of = as_of or last_due_month()
     pay = tx[tx.category == 'members'].groupby('member')['amount'].sum().to_dict()
     rows = []
     for m in mem.itertuples():

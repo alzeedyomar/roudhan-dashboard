@@ -24,10 +24,12 @@ def ensure_seed():
 
 
 def auto_actions():
-    out = []; ym = lg.cur_month(); st = lg.member_status(ym); late = st[(st.balance < -0.0005) & st.active]
+    out = []; ym = lg.cur_month(); st = lg.member_status(); late = st[(st.balance < -0.0005) & st.active]
     for r in late.itertuples():
         msg = lg.reminder_text(r.name, r.monthly, r.balance, ym); ph = ''.join(c for c in r.phone if c.isdigit())
         out.append(dict(title=f'تحصيل {lg.n3(-r.balance)} ر.ع من {r.name}', detail=f'الالتزام الشهري {lg.n3(r.monthly)} ر.ع.', wa=(f'https://wa.me/{ph}?text={urllib.parse.quote(i18n.tr(msg))}' if ph else None)))
+    for o in lg.overdue_fixed():
+        it = o['item']; out.append(dict(title=f"{'دخل ثابت' if o['kind'] == 'in' else 'مصروف ثابت'} غير مسجّل: {it['name']} ({lg.mlabel(o['month'])})", detail=f'حلّ موعده في {lg.due_date(o["month"])} ولم يدخل في أي تحديث. المبلغ {lg.n3(float(it["amount"]))} ر.ع.', wa=None))
     f = lg.funds()
     if f['farm'] < 0:
         out.append(dict(title=f'عجز صندوق المزرعة {omr(-f["farm"], 1)} ر.ع', detail='يُغطّى حالياً من الطوارئ. راجع «تصور سداد العجز».', wa=None))
