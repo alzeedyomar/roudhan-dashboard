@@ -4,7 +4,7 @@ import urllib.parse
 import dash_mantine_components as dmc
 import plotly.graph_objects as go
 from dash import dcc, html
-import i18n, db, logic as lg, recur, actions, fundview
+import i18n, db, logic as lg, recur, actions, fundview, history
 from ui import AQUA, BLUE, GREEN, GREY, ORANGE, RED, cards, chart, gain, grid, line, note, omr, page, section, signed, table
 
 n3 = lg.n3
@@ -29,15 +29,13 @@ def home(user):
     recent = tx.sort_values(['tdate', 'id'], ascending=False).head(10)
     rows = [[r.tdate, lg.cat_label(r.category), ('+' if r.kind == 'in' else '−') + n3(r.amount), r.party or r.member or '', r.note or ''] for r in recent.itertuples()]
     notes = []
-    if f['emergency'] < 3000: notes.append(note(f'الطوارئ مستنزفة لتغطية عجز المزرعة. المتبقي {_fm(f["emergency"])} من 3,000 ر.ع.', 'red'))
-    gas = recur.by_id('gas')
-    if gas and gas.get('end'):
-        notes.append(note(f'عقد إيجار محل الغاز ينتهي {lg.mlabel(gas["end"])} ويُفقد الدخل {_fm(gas["amount"])} ر.ع شهرياً.', 'yellow'))
+    upd = db.q('SELECT udate,note,n_rows,created_by FROM updates ORDER BY udate DESC, id DESC LIMIT 3')
     openact = db.q("SELECT title,due FROM actions WHERE status='open' ORDER BY CASE WHEN due='' OR due IS NULL THEN '9999' ELSE due END, id").head(5) if True else None
     auto = actions.auto_actions()
     todo_items = [html.Div([html.Span(a['title'])], className='mini') for a in auto[:4]] + [html.Div([html.Span(r.title), html.Span(r.due or '', className='mini-d')], className='mini') for r in openact.itertuples()]
     return page('الرئيسية', f'كل المبالغ بالريال العُماني. السجلات مكتملة حتى {lg.mlabel(tx.tdate.max()[:7])}.', cards(kp), *notes,
                 section('أداء المزرعة شهرياً', chart(fig, ['الشهر', 'دخل', 'مصروف', 'الرصيد'], [[lg.mlabel(a), _fm(b), _fm(c), _fm(d)] for a, b, c, d in zip(fm.ym, fm.income, fm.outflow, fm.balance)], height=330, label='أداء المزرعة')),
+                section('آخر التحديثات والملاحظات', *([html.Div([html.Div([html.B(r.udate), html.Span(f'{int(r.n_rows)} حركة · {r.created_by}', className='mini-d')], className='mini'), html.Div(r.note, className='act-detail') if isinstance(r.note, str) and r.note else None]) for r in upd.itertuples()] or [dmc.Text('لا تحديثات بعد.', c='dimmed')])),
                 section('إجراءات تحتاج متابعة', *(todo_items or [dmc.Text('لا شيء.', c='dimmed')]), dcc.Link('كل الإجراءات ←', href='/actions', className='more')),
                 section('أين ذهب مال الشهر الماضي حسب الصندوق', fund_out_table(tx)),
                 html.Div([section('مطلوب هذا الشهر', table(['العضو', 'المتأخر', 'الالتزام'], todo, left=1) if todo else dmc.Text('لا متأخرات.')),
@@ -133,7 +131,8 @@ def preset_params(key, rate):
     p = {'collection': 1.0, 'increase': 0.0, 'rent': 0.0, 'workers': list(lg.workers()), 'wage_cut': 0.0}
     if key == 'nothing': p['collection'] = rate
     if key in ('rent', 'workers'): p['rent'] = 350.0
-    if key == 'workers': p['workers'] = ['كريم', 'عبدالستار', 'امتياز']
+    if key == 'workers':
+        w = lg.workers(); p['workers'] = [n for n in w if n != min(w, key=w.get)] if len(w) > 1 else list(w)
     return p
 
 
@@ -183,4 +182,4 @@ def plan_result(p):
         section('الدخل والمصروف', chart(fig2, ['الشهر', 'دخل', 'مصروف'], [[a, omr(b), omr(c)] for a, b, c in zip(x, df.income, df.outflow)], 300, 'دخل ومصروف متوقع'))])
 
 
-PAGES = {'/': ('🏠 الرئيسية', home), '/actions': ('✅ الإجراءات', actions.page_actions), '/fund': ('🗂️ حركة الصناديق', fundview.page_fund), '/money': ('📒 الحركات', money), '/members': ('👥 المساهمات', members), '/summary': ('📊 الملخص الشهري', summary), '/funds': ('⚖️ الصناديق والعجز', funds), '/plan': ('🔮 تصور سداد العجز', plan)}
+PAGES = {'/': ('🏠 الرئيسية', home), '/actions': ('✅ الإجراءات', actions.page_actions), '/fund': ('🗂️ حركة الصناديق', fundview.page_fund), '/history': ('🗃️ سجل 2025', history.page_history), '/money': ('📒 الحركات', money), '/members': ('👥 المساهمات', members), '/summary': ('📊 الملخص الشهري', summary), '/funds': ('⚖️ الصناديق والعجز', funds), '/plan': ('🔮 تصور سداد العجز', plan)}

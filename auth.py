@@ -236,6 +236,15 @@ def setup(server):
         return Response(json.dumps(db.export_all(), ensure_ascii=False), mimetype='application/json',
                         headers={'Content-Disposition': f'attachment; filename=roudhan-backup-{dt.date.today():%Y-%m-%d}.json'})
 
+    @server.get('/admin/report')
+    def report_xlsx():
+        if not is_admin():
+            abort(403)
+        import report
+        db.log(current_user.username, 'تنزيل التقرير الشامل')
+        return Response(report.build().getvalue(), mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                        headers={'Content-Disposition': f'attachment; filename=roudhan-report-{dt.date.today():%Y-%m-%d}.xlsx'})
+
     @server.get('/cron/daily')
     def cron_daily():
         import notify

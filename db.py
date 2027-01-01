@@ -42,6 +42,8 @@ def init():
             failures INTEGER DEFAULT 0, locked_until VARCHAR(25))'''))
         c.execute(text(f'''CREATE TABLE IF NOT EXISTS change_history (
             id {PK}, at VARCHAR(25), who VARCHAR(60), what TEXT)'''))
+        c.execute(text(f'''CREATE TABLE IF NOT EXISTS updates (
+            id {PK}, udate VARCHAR(10), month VARCHAR(7), note TEXT, bank_balance FLOAT, n_rows INTEGER, created_by VARCHAR(60), created_at VARCHAR(25))'''))
         c.execute(text(f'''CREATE TABLE IF NOT EXISTS actions (
             id {PK}, title VARCHAR(200) NOT NULL, detail TEXT, due VARCHAR(10), status VARCHAR(8) DEFAULT 'open',
             created_by VARCHAR(60), created_at VARCHAR(25), done_at VARCHAR(25))'''))
@@ -122,6 +124,15 @@ def import_seed(seed, replace=True, who='استيراد'):
         for m in seed.get('months', []):
             c.execute(text('INSERT INTO months (month,locked,bank_balance,note) VALUES (:month,:locked,:bank_balance,:note)'),
                       {'month': m['month'], 'locked': int(m.get('locked', 1)), 'bank_balance': m.get('bank_balance'), 'note': m.get('note')})
+    with engine.begin() as c:
+        if replace and 'actions' in seed:
+            c.execute(text('DELETE FROM actions'))
+        for a in seed.get('actions', []) if replace else []:
+            c.execute(text('INSERT INTO actions (title,detail,due,status,created_by,created_at,done_at) VALUES (:title,:detail,:due,:status,:created_by,:created_at,:done_at)'), {k: (a.get(k) or None) if k == 'done_at' else (a.get(k) or '') for k in ('title', 'detail', 'due', 'status', 'created_by', 'created_at', 'done_at')})
+        if replace and 'updates' in seed:
+            c.execute(text('DELETE FROM updates'))
+        for u in seed.get('updates', []) if replace else []:
+            c.execute(text('INSERT INTO updates (udate,month,note,bank_balance,n_rows,created_by,created_at) VALUES (:udate,:month,:note,:bank_balance,:n_rows,:created_by,:created_at)'), {'udate': u.get('udate'), 'month': u.get('month'), 'note': u.get('note') or '', 'bank_balance': u.get('bank_balance') or None, 'n_rows': int(u.get('n_rows') or 0), 'created_by': u.get('created_by') or '', 'created_at': u.get('created_at') or ''})
     for k, v in seed.get('settings', {}).items():
         set_setting(k, v)
     log(who, f"استيراد بيانات: {len(seed.get('transactions', []))} معاملة و{len(seed.get('members', []))} عضواً")
@@ -130,7 +141,9 @@ def import_seed(seed, replace=True, who='استيراد'):
 def export_all():
     t = txns(True).drop(columns=['id'])
     return {'transactions': t.to_dict('records'), 'members': members().to_dict('records'), 'months': months().to_dict('records'),
-            'settings': {r.k: json.loads(r.v) for r in q('SELECT k,v FROM settings').itertuples()}}
+            'settings': {r.k: json.loads(r.v) for r in q('SELECT k,v FROM settings').itertuples()},
+            'actions': q('SELECT title,detail,due,status,created_by,created_at,done_at FROM actions ORDER BY id').fillna('').to_dict('records'),
+            'updates': q('SELECT udate,month,note,bank_balance,n_rows,created_by,created_at FROM updates ORDER BY id').fillna('').to_dict('records')}
 
 
 def has_data():

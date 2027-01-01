@@ -153,12 +153,13 @@ def workers():
     return {(i['party'] or i['name']): float(i['amount']) for i in recur.items() if i['cat'] == 'wage' and i['kind'] == 'out' and float(i['amount']) > 0 and (not i.get('end') or i['end'] >= cur)}
 PDEF = dict(collection=1.0, increase=0.0, inc_start='2027-02', n_members=8, commit=525.0,
             gas=125.0, gas_end='2027-06', grass=222.5, water=135.0, rent=0.0, rent_start='2027-04',
-            workers=list(workers()), wage_cut=0.0, change_start='2027-02',
+            workers=None, wage_cut=0.0, change_start='2027-02',
             mom=100.0, mg=100.0, mg_end='2030-08', jam=400.0, jam_end='2028-12', elec=135.0, farm=82.4, alloc=70.0,
             extra_in=0.0, extra_out=0.0, horizon='2030-12')
 
 def project(p, start, bank0, free0):
     p = {**PDEF, **p}; rows = []; bank = bank0; free = free0
+    if p['workers'] is None: p['workers'] = list(workers())
     for ym in months_between(start, p['horizon']):
         chg = ym >= p['change_start']
         members_in = p['commit'] * p['collection'] + (p['n_members'] * p['increase'] * p['collection'] if ym >= p['inc_start'] else 0)

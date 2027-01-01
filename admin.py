@@ -59,39 +59,90 @@ def tick(kind, key, name, sub, amount, checked, hint=None):
                      dmc.NumberInput(id={'type': kind + '-amt', 'k': key}, value=amount, min=0, decimalScale=3, hideControls=True, w=104, suffix=' ر.ع')], className='tick' + ('' if checked else ' off'))
 
 
-def update(user):
-    month = next_month(); a = lg.member_status(month)
+def ticks_for(month):
+    """صفوف التأشير لشهر معين. ما سُجّل سابقاً في الشهر (تحديث سابق) يظهر غير مؤشّر."""
+    done = db.txns(); done = done[done.tdate.str[:7] == month]
+    a = lg.member_status(month)
     act = a[a.active & (a.monthly > 0)]
-    mrows = [tick('mp', r.name, r.name, (f'التزام {lg.n3(r.monthly)} · متأخر {lg.n3(-r.balance)}' if r.balance < -0.0005 else f'التزام {lg.n3(r.monthly)}'), float(r.monthly), True) for r in act.itertuples()]
-    fin = recur.due(month, 'in'); fout = recur.due(month, 'out')
-    irows = [tick('fi', i['id'], i['name'], i.get('note') or '', float(i['amount']), float(i['amount']) > 0, hint=('متوقف حالياً' if float(i['amount']) == 0 else i.get('note'))) for i in fin]
-    orows = [tick('fo', i['id'], i['name'], i.get('note') or '', float(i['amount']), float(i['amount']) > 0) for i in fout]
+    paid = done[done.category == 'members'].groupby('member').amount.sum().to_dict()
+    mrows = []
+    for r in act.itertuples():
+        p = float(paid.get(r.name, 0)); left = max(0.0, float(r.monthly) - p)
+        sub = (f'التزام {lg.n3(r.monthly)} · متأخر {lg.n3(-r.balance)}' if r.balance < -0.0005 else f'التزام {lg.n3(r.monthly)}')
+        if p:
+            sub = f'سدّد {lg.n3(p)} هذا الشهر'
+        mrows.append(tick('mp', r.name, r.name, sub, left if p else float(r.monthly), left > 0))
+    fixed_done = {(x.category, x.party) for x in done.itertuples()}
+    def frow(kind, i):
+        got = (i['cat'], i.get('party') or i['name']) in fixed_done
+        amt = float(i['amount'])
+        hint = 'سُجّل هذا الشهر' if got else ('متوقف حالياً' if amt == 0 else i.get('note'))
+        return tick(kind, i['id'], i['name'], i.get('note') or '', amt, amt > 0 and not got, hint=hint)
+    irows = [frow('fi', i) for i in recur.due(month, 'in')]
+    orows = [frow('fo', i) for i in recur.due(month, 'out')]
+    return [section('1. مساهمات الأعضاء', html.Div(mrows, className='ticks'), helper='ألغِ التأشير عمّن لم يدفع. عدّل المبلغ إن اختلف (دفعة جزئية مثلاً).'),
+            section('2. الدخل الثابت', html.Div(irows or [dmc.Text('لا بنود.', c='dimmed')], className='ticks'), helper='مثل إيجار الغاز. إيجار السكن متوقف (صفر) حتى تضع له مبلغاً في الإعدادات.'),
+            section('3. المصروف الثابت', html.Div(orows or [dmc.Text('لا بنود.', c='dimmed')], className='ticks'), helper='رواتب العمال والكهرباء والأقساط. عدّل الكهرباء حسب الفاتورة، وأزل التأشير عمّا لم يُدفع.')]
+
+
+@callback(Output('mu-alerts', 'children'), Input('mu-date', 'value'))
+@auth.admin_only
+def alerts(d):
+    f = lg.funds(); out = []
+    if f['emergency'] < 3000:
+        out.append(note(f'الطوارئ مستنزفة لتغطية عجز المزرعة. المتبقي {omr(f["emergency"], 1)} من 3,000 ر.ع.', 'red'))
+    gas = recur.by_id('gas')
+    if gas and gas.get('end'):
+        out.append(note(f'عقد إيجار محل الغاز ينتهي {lg.mlabel(gas["end"])} ويُفقد الدخل {omr(gas["amount"], 1)} ر.ع شهرياً.', 'yellow'))
+    return out
+
+
+@callback(Output('mu-ticks', 'children'), Input('mu-date', 'value'))
+@auth.admin_only
+def redraw_ticks(d):
+    try:
+        return ticks_for(parse_date(d)[:7])
+    except ValueError:
+        return [note('اختر تاريخ التحديث.')]
+
+
+def parse_date(t):
+    try:
+        d = dt.date.fromisoformat(str(t or '').strip()[:10])
+    except ValueError as exc:
+        raise ValueError('اختر تاريخ التحديث') from exc
+    if d > dt.date.today():
+        raise ValueError('تاريخ التحديث لا يكون في المستقبل')
+    return d.isoformat()
+
+
+def update(user):
+    today = dt.date.today().isoformat()
     mem = db.members()
     edit = dict(editable=True, filter=False, sortable=False)
     small = dict(options={'pagination': False, 'domLayout': 'autoHeight', 'singleClickEdit': True, 'stopEditingWhenCellsLoseFocus': True}, style={'width': '100%', 'height': None})
-    return page('التحديث الشهري', 'أؤشر ما دُفع وما استُلم، راجع الملخص ثم انشر. لا يُحفظ شيء قبل النشر.',
-        html.Div([dmc.TextInput(id='mu-month', label='الشهر (سنة-شهر)', value=month, w=170), html.Div(id='mu-live', className='live')], className='mu-top'),
-        section('1. مساهمات الأعضاء', html.Div(mrows, className='ticks'), helper='ألغِ التأشير عمّن لم يدفع. عدّل المبلغ إن اختلف.'),
-        section('2. الدخل الثابت', html.Div(irows or [dmc.Text('لا بنود.', c='dimmed')], className='ticks'), helper='مثل إيجار الغاز. إيجار السكن متوقف (صفر) حتى تضع له مبلغاً في الإعدادات.'),
-        section('3. المصروف الثابت', html.Div(orows or [dmc.Text('لا بنود.', c='dimmed')], className='ticks'), helper='رواتب العمال والكهرباء والأقساط. عدّل الكهرباء حسب الفاتورة، وأزل التأشير عمّا لم يُدفع.'),
+    return page('التحديث', 'حدّث في أي يوم من الشهر: اختر تاريخ التحديث، أشّر ما دُفع وما استُلم، راجع ثم انشر. يمكنك التحديث أكثر من مرة في الشهر. لا يُحفظ شيء قبل النشر.',
+        html.Div([dmc.DateInput(id='mu-date', label='تاريخ هذا التحديث', value=today, valueFormat='YYYY-MM-DD', maxDate=today, w=200, clearable=False), html.Div(id='mu-live', className='live')], className='mu-top'),
+        html.Div(id='mu-alerts'),
+        html.Div(id='mu-ticks'),
         section('4. دخل أو مصروف آخر', grid('mu-entries', [select_col('category', 'البند', [i18n.tr(LABELS[k]) for k in CATS_ENTRY], width=230), dict(field='day', headerName='اليوم', width=80, **edit), select_col('member', 'العضو (اختياري)', [''] + list(mem.name), width=140),
                                   dict(field='party', headerName='الطرف / المستفيد', width=170, **edit), dict(field='amount', headerName='المبلغ', width=120, **edit), dict(field='note', headerName='ملاحظة', flex=1, minWidth=200, **edit)], [blank()], **small),
-                dmc.Button('أضف سطراً', id='mu-add', variant='default', mt='sm'), helper='للمشاريع والخيرية والبيت والمصاريف غير المعتادة. الصندوق يتحدد من البند. اترك المبلغ فارغاً لتخطي السطر.'),
-        section('5. مطابقة البنك', dmc.NumberInput(id='mu-bank', label='رصيد تطبيق البنك (ر.ع)', value=None, decimalScale=3, thousandSeparator=',', w=260), dmc.TextInput(id='mu-reason', label='السبب، فقط إن اختلف البنك عن السجلات', mt='sm')),
-        section('6. المراجعة والنشر', dmc.Group([dmc.Button('افحص هذا الشهر', id='mu-check', size='md'), dmc.Button('انشر', id='mu-publish', color='green', disabled=True, size='md')]), html.Div(id='mu-review', style={'marginTop': 14})))
+                dmc.Button('أضف سطراً', id='mu-add', variant='default', mt='sm'), helper='للمشاريع والخيرية والبيت والمصاريف غير المعتادة. الصندوق يتحدد من البند. اليوم اختياري (الافتراضي تاريخ التحديث). اترك المبلغ فارغاً لتخطي السطر.'),
+        section('5. مطابقة البنك', dmc.NumberInput(id='mu-bank', label='رصيد تطبيق البنك في هذا التاريخ (ر.ع)', value=None, decimalScale=3, thousandSeparator=',', w=280), dmc.TextInput(id='mu-reason', label='السبب، فقط إن اختلف البنك عن السجلات', mt='sm')),
+        section('6. ملاحظات وإجراءات', dmc.Textarea(id='mu-note', label='ملاحظات هذا التحديث (اختياري)', placeholder='مثال: طلال وعد بالسداد الأسبوع القادم', autosize=True, minRows=2), dmc.TextInput(id='mu-action', label='إجراء جديد من هذا التحديث (اختياري)', placeholder='مثال: متابعة سداد طلال', mt='sm'),
+                dmc.Checkbox(id='mu-lock', label='هذا آخر تحديث للشهر: اقفل الشهر', mt='sm'), helper='الملاحظات تظهر في الرئيسية. الإجراء يُضاف إلى «الإجراءات». الشهر المقفل لا يقبل تحديثاً جديداً حتى يُعاد فتحه.'),
+        section('7. المراجعة والنشر', dmc.Group([dmc.Button('افحص هذا التحديث', id='mu-check', size='md'), dmc.Button('انشر', id='mu-publish', color='green', disabled=True, size='md')]), html.Div(id='mu-review', style={'marginTop': 14})))
 
 
-def prepare(month_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, fo_amt, entries, bank, reason):
+def prepare(date_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, fo_amt, entries, bank, lock, note_text, action, reason):
     errors, warnings, rows = [], [], []
     try:
-        month = parse_month(month_text)
+        udate = parse_date(date_text); month = udate[:7]
     except ValueError as exc:
         return dict(errors=[str(exc)], warnings=[], rows=[], month=None, cash=None, bank=None)
     m = db.one('SELECT locked FROM months WHERE month=:m', m=month)
     if m and m[0]:
         errors.append(f'{lg.mlabel(month)} منشور ومقفل. أعد فتحه من «البيانات» أولاً.')
-    elif month > next_month():
-        errors.append(f'{lg.mlabel(next_month())} لم يُنشر بعد. انشر الأشهر بالترتيب.')
 
     def add(cat, amount, **k):
         label = LABELS.get(cat, cat)
@@ -102,7 +153,7 @@ def prepare(month_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, f
         if a < 0:
             errors.append(f'{label}: المبلغ لا يقل عن صفر.')
         elif a:
-            rows.append(dict(tdate=f'{month}-{k.get("day") or "01"}', kind=lg.CATS[cat][1], category=cat, amount=a, member=k.get('member') or '', party=k.get('party') or '', note=(k.get('note') or '').strip()[:1000]))
+            rows.append(dict(tdate=(f'{month}-{k["day"]}' if k.get('day') else udate), kind=lg.CATS[cat][1], category=cat, amount=a, member=k.get('member') or '', party=k.get('party') or '', note=(k.get('note') or '').strip()[:1000]))
     mem = set(db.members().name)
     for on, k, a in zip(mp_on or [], mp_k or [], mp_amt or []):
         name = k['k']
@@ -123,8 +174,16 @@ def prepare(month_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, f
             elif float(it['amount']) > 0:
                 warnings.append(f'«{it["name"]}» غير مؤشّر: ' + ('لم يُستلم هذا الشهر.' if kind == 'in' else 'لم يُدفع هذا الشهر.'))
     already = db.txns(); already = already[already.tdate.str[:7] == month]
+    paid_m = already[already.category == 'members'].groupby('member').amount.sum().to_dict(); due_m = db.members().set_index('name').monthly.to_dict()
     for r in rows:
-        dup = already[(already.category == r['category']) & ((already.member == r['member']) if r['category'] == 'members' else (already.party == r['party']))]
+        if r['category'] == 'members':
+            tot = float(paid_m.get(r['member'], 0)) + float(r['amount'])
+            if tot > float(due_m.get(r['member'], 0)) + 0.0005:
+                warnings.append(f'«{r["member"]}» سيصبح مدفوعه هذا الشهر {lg.n3(tot)} وهو أكثر من التزامه {lg.n3(due_m.get(r["member"], 0))}.')
+            continue
+        if r.get('_entry'):
+            continue
+        dup = already[(already.category == r['category']) & (already.party == r['party'])]
         if len(dup):
             errors.append(f'«{r["party"] or r["member"]}» لديه {LABELS[r["category"]]} مسجّل في {lg.mlabel(month)}. ألغِ تأشيره.')
     for e in entries or []:
@@ -137,6 +196,7 @@ def prepare(month_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, f
         if day and not (day.isdigit() and 1 <= int(day) <= 28):
             errors.append('اليوم يكون بين 1 و28.'); continue
         add(cat, e['amount'], member=e.get('member'), party=e.get('party'), note=e.get('note'), day=day.zfill(2) if day else None)
+        if rows: rows[-1]['_entry'] = True
         if not (e.get('note') or '').strip() and cat in ('char', 'home', 'event', 'unk', 'small'):
             warnings.append(f'«{LABELS[cat]}» بلا ملاحظة.')
     cash = Decimal(str(round(lg.bank_balance(), 3))) + sum((r['amount'] if r['kind'] == 'in' else -r['amount']) for r in rows)
@@ -148,13 +208,13 @@ def prepare(month_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, f
         bank = money(bank)
         if bank != cash and not (reason or '').strip():
             errors.append(f'البنك يُظهر {omr(bank, 3)} والسجلات تعطي {omr(cash, 3)}. صحّح الفرق {omr(bank - cash, 3)} أو اكتب السبب في الخطوة 5.')
-    return dict(errors=list(dict.fromkeys(errors)), warnings=list(dict.fromkeys(warnings)), rows=rows, month=month, cash=cash, bank=bank)
+    return dict(errors=list(dict.fromkeys(errors)), warnings=list(dict.fromkeys(warnings)), rows=rows, month=month, date=udate, cash=cash, bank=bank, lock=bool(lock), note=(note_text or '').strip()[:500], action=(action or '').strip()[:200])
 
 
-FORM = [State('mu-month', 'value'), State({'type': 'mp-on', 'k': ALL}, 'checked'), State({'type': 'mp-on', 'k': ALL}, 'id'), State({'type': 'mp-amt', 'k': ALL}, 'value'),
+FORM = [State('mu-date', 'value'), State({'type': 'mp-on', 'k': ALL}, 'checked'), State({'type': 'mp-on', 'k': ALL}, 'id'), State({'type': 'mp-amt', 'k': ALL}, 'value'),
         State({'type': 'fi-on', 'k': ALL}, 'checked'), State({'type': 'fi-on', 'k': ALL}, 'id'), State({'type': 'fi-amt', 'k': ALL}, 'value'),
         State({'type': 'fo-on', 'k': ALL}, 'checked'), State({'type': 'fo-on', 'k': ALL}, 'id'), State({'type': 'fo-amt', 'k': ALL}, 'value'),
-        State('mu-entries', 'rowData'), State('mu-bank', 'value'), State('mu-reason', 'value')]
+        State('mu-entries', 'rowData'), State('mu-bank', 'value'), State('mu-lock', 'checked'), State('mu-note', 'value'), State('mu-action', 'value'), State('mu-reason', 'value')]
 
 
 @callback(Output('mu-live', 'children'), Input({'type': 'mp-on', 'k': ALL}, 'checked'), Input({'type': 'mp-amt', 'k': ALL}, 'value'), Input({'type': 'fi-on', 'k': ALL}, 'checked'), Input({'type': 'fi-amt', 'k': ALL}, 'value'),
@@ -184,7 +244,7 @@ def check(_, *form):
         out += [cards([('الرصيد قبل', omr(cash0, 3), None), ('دخل', omr(into, 3), None), ('صرف', omr(gone, 3), None), ('الرصيد بعد', omr(r['cash'], 3), f'البنك: {omr(r["bank"], 3)}' if r['bank'] is not None else 'لم يُكتب رصيد البنك')]),
                 table(['البند', 'الصندوق', 'الطرف', 'المبلغ', 'ملاحظة'], [[LABELS[x['category']], lg.FUNDS[lg.CATS[x['category']][2]], x['member'] or x['party'] or '', ('+' if x['kind'] == 'in' else '−') + omr(x['amount'], 3), x['note'] or ''] for x in r['rows']], left=(0, 1, 2, 4))]
         if not r['errors']:
-            out.append(dmc.Text(f'النشر يقفل {lg.mlabel(r["month"])} ويراه كل الأعضاء.', mt='sm'))
+            out.append(dmc.Text(f'سيُسجَّل التحديث بتاريخ {r["date"]} ويراه كل الأعضاء.' + (f' وسيُقفل {lg.mlabel(r["month"])}.' if r['lock'] else ''), mt='sm'))
     return out, bool(r['errors'])
 
 
@@ -198,12 +258,16 @@ def publish(_, *form):
     with db.engine.begin() as c:
         from sqlalchemy import text
         for x in r['rows']:
+            x = {k: v for k, v in x.items() if k != '_entry'}
             c.execute(text("INSERT INTO transactions (tdate,kind,amount,category,member,party,note,source,cancelled,created_by,created_at) VALUES (:tdate,:kind,:amount,:category,:member,:party,:note,'تحديث شهري',0,:by,:t)"),
                       {**x, 'amount': float(x['amount']), 'by': who, 't': db.now()})
         c.execute(text('DELETE FROM months WHERE month=:m'), {'m': m})
-        c.execute(text('INSERT INTO months (month,locked,bank_balance,note) VALUES (:m,1,:b,:n)'), {'m': m, 'b': float(r['bank']), 'n': (form[-1] or '').strip()[:300] or None})
-    db.log(who, f'نشر {lg.mlabel(m)}: {len(r["rows"])} حركة، الرصيد {omr(r["cash"], 3)}، البنك {omr(r["bank"], 3)}')
-    return note(f'نُشر {lg.mlabel(m)} وقُفل.', 'green', 'تم'), True
+        c.execute(text('INSERT INTO months (month,locked,bank_balance,note) VALUES (:m,:l,:b,:n)'), {'m': m, 'l': int(r['lock']), 'b': float(r['bank']), 'n': (form[-1] or '').strip()[:300] or None})
+        c.execute(text('INSERT INTO updates (udate,month,note,bank_balance,n_rows,created_by,created_at) VALUES (:d,:m,:n,:b,:k,:by,:t)'), {'d': r['date'], 'm': m, 'n': r['note'], 'b': float(r['bank']), 'k': len(r['rows']), 'by': who, 't': db.now()})
+        if r['action']:
+            c.execute(text("INSERT INTO actions (title,detail,due,status,created_by,created_at) VALUES (:t,:d,'','open',:by,:c)"), {'t': r['action'], 'd': f'من تحديث {r["date"]}', 'by': who, 'c': db.now()})
+    db.log(who, f'نشر تحديث {r["date"]}: {len(r["rows"])} حركة، الرصيد {omr(r["cash"], 3)}، البنك {omr(r["bank"], 3)}')
+    return note(f'نُشر تحديث {r["date"]}' + (f' وقُفل {lg.mlabel(m)}.' if r['lock'] else '. الشهر ما زال مفتوحاً لتحديث آخر.'), 'green', 'تم'), True
 
 
 # ---------------------------------------------------------------- تصحيح حركة
@@ -369,10 +433,13 @@ def data(user):
     rows = [[(dt.datetime.fromisoformat(h.at) + dt.timedelta(hours=4)).strftime('%d-%m-%Y %H:%M'), h.who, h.what] for h in db.q('SELECT at,who,what FROM change_history ORDER BY id DESC LIMIT 200').itertuples()]
     has = db.has_data(); ch = notify.channels(); cron = 'مضبوط' if __import__('os').environ.get('CRON_TOKEN') else 'غير مضبوط'
     return page('البيانات', 'نزّل نسخة احتياطية كل شهر. الملف نفسه يمكن استيراده من جديد.',
-        section('نسخة احتياطية', html.A('تنزيل كل بيانات الشركة (JSON)', href='/admin/export')) if has else None,
+        section('تقرير شامل وحالة اللوحة', html.Div([html.A('تنزيل التقرير الشامل (Excel)', href='/admin/report', className='wa'), html.Span('  '), html.A('تنزيل كل بيانات الشركة (JSON)', href='/admin/export')]),
+                helper='التقرير يضم الحركات والأعضاء والبنود الثابتة والتحديثات والإجراءات وسجل 2025. بعد أشهر من التحديثات سلّم التقرير مع ملف JSON لأبني ميزات جديدة على آخر حالة وليس على بيانات ديسمبر 2026.') if has else None,
         section('استيراد ملف البيانات', dcc.Upload(id='import-file', children=html.Div('اختر الملف roudhan_seed.json أو نسخة احتياطية، أو أسقطه هنا'), accept='.json', max_size=20_000_000,
                 style={'border': '1px dashed #999', 'borderRadius': 8, 'padding': 24, 'textAlign': 'center', 'cursor': 'pointer'}),
                 dmc.Checkbox(id='import-sure', label='استبدل كل بيانات الشركة في التطبيق بهذا الملف', mt='sm', checked=not has), html.Div(id='import-out'), helper='حسابات الدخول وسجل التغييرات تبقى كما هي.'),
+        section('استيراد سجل 2025', dcc.Upload(id='hist-file', children=html.Div('اختر ملف roudhan_history_2025.json أو أسقطه هنا'), accept='.json', max_size=5_000_000, style={'border': '1px dashed #999', 'borderRadius': 8, 'padding': 24, 'textAlign': 'center', 'cursor': 'pointer'}), html.Div(id='hist-out'),
+                helper='يضيف سجل 2025 (الأرصدة والدخل والخصومات والملاحظات) دون تغيير أي حركة.'),
         section('إعادة فتح شهر', dmc.Group([dmc.TextInput(id='open-month', placeholder='2026-12', w=130, **{'aria-label': 'الشهر'}), dmc.TextInput(id='open-reason', placeholder='السبب', w=300, **{'aria-label': 'السبب'}), dmc.Button('أعد الفتح', id='open-save', variant='default')]),
                 html.Div(id='open-out'), helper='الشهر المفتوح يقبل التصحيح. النشر مجدداً يقفله.'),
         section('التذكيرات التلقائية', dmc.Text(f'تيليجرام: {"مفعّل" if ch["telegram"] else "غير مفعّل"} — بريد: {"مفعّل" if ch["email"] else "غير مفعّل"} — رمز الجدولة: {cron}.', size='sm'),
@@ -399,6 +466,21 @@ def import_file(contents, sure):
         return note('لم يتغير شيء. تعذّرت قراءة الملف كبيانات شركة روضان.', 'red')
     bank = lg.bank_balance()
     return note(f'تم استيراد {len(seed["transactions"])} حركة. رصيد الحساب {omr(bank, 3)} ر.ع.', 'green')
+
+
+@callback(Output('hist-out', 'children'), Input('hist-file', 'contents'), prevent_initial_call=True)
+@auth.admin_only
+def import_history(contents):
+    if not contents:
+        return no_update
+    try:
+        h = json.loads(base64.b64decode(contents.split(',', 1)[1]).decode('utf-8'))['history']
+        assert isinstance(h, dict) and all(isinstance(v, list) and all('month' in m and 'total' in m for m in v) for v in h.values())
+    except Exception:
+        return note('لم يتغير شيء. الملف ليس سجل روضان.', 'red')
+    db.set_setting('history', h)
+    db.log(current_user.username, f'استيراد سجل السنوات السابقة ({", ".join(h)})')
+    return note('تم استيراد السجل. افتح «سجل 2025».', 'green')
 
 
 @callback(Output('open-out', 'children'), Input('open-save', 'n_clicks'), State('open-month', 'value'), State('open-reason', 'value'), prevent_initial_call=True)
