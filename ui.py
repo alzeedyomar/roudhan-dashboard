@@ -31,9 +31,13 @@ def section(title, *body, helper=None):
 
 
 def cards(items):
-    """items: (عنوان، قيمة، نص صغير، لون اختياري)"""
-    return html.Div([html.Div([dmc.Text(i[0], c='dimmed', size='sm'), html.Div(i[1], className='figure', style={'color': {'bad': RED, 'ok': GREEN}.get(i[3] if len(i) > 3 else '', 'inherit')}),
-                               dmc.Text(i[2], c='dimmed', size='xs') if i[2] else None], className='card') for i in items], className='cards')
+    """items: (عنوان، قيمة، نص صغير، لون اختياري، رابط اختياري). البطاقة ذات الرابط قابلة للضغط."""
+    def one(i):
+        inner = [dmc.Text(i[0], c='dimmed', size='sm'), html.Div(i[1], className='figure', style={'color': {'bad': RED, 'ok': GREEN}.get(i[3] if len(i) > 3 else '', 'inherit')}),
+                 dmc.Text(i[2], c='dimmed', size='xs') if i[2] else None]
+        href = i[4] if len(i) > 4 else None
+        return dcc.Link(inner, href=href, className='card tap') if href else html.Div(inner, className='card')
+    return html.Div([one(i) for i in items], className='cards')
 
 
 def table(head, rows, left=1, foot=None):
@@ -47,7 +51,7 @@ def table(head, rows, left=1, foot=None):
 
 
 def chart(fig, head, rows, height=300, label=''):
-    fig.update_layout(height=height, margin=dict(l=8, r=12, t=28, b=8), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+    fig.update_layout(height=height, margin=dict(l=46, r=12, t=28, b=8), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
                       font=dict(family='Tajawal, system-ui, sans-serif', size=12, color=GREY), hovermode='x unified', bargap=.35,
                       legend=dict(orientation='h', y=1.12, x=1, xanchor='right', yanchor='bottom'), dragmode=False, showlegend=len(fig.data) > 1)
     fig.update_xaxes(showgrid=False, fixedrange=True, automargin=True)

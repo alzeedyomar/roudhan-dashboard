@@ -4,7 +4,7 @@ import urllib.parse
 import dash_mantine_components as dmc
 import plotly.graph_objects as go
 from dash import dcc, html
-import db, logic as lg
+import i18n, db, logic as lg, recur, actions, fundview
 from ui import AQUA, BLUE, GREEN, GREY, ORANGE, RED, cards, chart, gain, grid, line, note, omr, page, section, signed, table
 
 n3 = lg.n3
@@ -16,11 +16,12 @@ def _fm(v): return omr(v, 1)
 def home(user):
     tx = db.txns(); f = lg.funds(tx); st = lg.member_status(tx=tx); late = st[(st.balance < -0.0005) & st.active]
     ym = lg.cur_month(); fm = lg.farm_monthly(tx)
+    lk = lambda k: '/fund/' + k
     kp = [('رصيد الحساب (بنك مسقط)', _fm(f['bank']), 'ر.ع', ''),
-          ('صندوق المزرعة', _fm(f['farm']), 'عجز' if f['farm'] < 0 else 'سليم', 'bad' if f['farm'] < 0 else 'ok'),
-          ('الطوارئ بعد التغطية', _fm(f['emergency']), 'من 3,000', 'bad' if f['emergency'] < 3000 else 'ok'),
-          ('صندوق المشاريع', _fm(f['projects']), None, ''), ('صندوق الأبقار', _fm(f['cow']), None, ''),
-          ('صندوق البيت', _fm(f['home']), 'بالسالب' if f['home'] < 0 else None, 'bad' if f['home'] < 0 else ''), ('صندوق الخيرية', _fm(f['charity']), None, '')]
+          ('صندوق المزرعة', _fm(f['farm']), 'عجز' if f['farm'] < 0 else 'سليم', 'bad' if f['farm'] < 0 else 'ok', lk('farm')),
+          ('الطوارئ بعد التغطية', _fm(f['emergency']), 'من 3,000', 'bad' if f['emergency'] < 3000 else 'ok', lk('emergency')),
+          ('صندوق المشاريع', _fm(f['projects']), 'اضغط للتفاصيل', '', lk('projects')), ('صندوق الأبقار', _fm(f['cow']), 'اضغط للتفاصيل', '', lk('cow')),
+          ('صندوق البيت', _fm(f['home']), 'بالسالب' if f['home'] < 0 else 'اضغط للتفاصيل', 'bad' if f['home'] < 0 else '', lk('home')), ('صندوق الخيرية', _fm(f['charity']), 'اضغط للتفاصيل', '', lk('charity'))]
     x = [lg.mlabel(m) for m in fm.ym]
     fig = go.Figure([go.Bar(x=x, y=fm.income, name='دخل تشغيلي', marker_color=GREEN), go.Bar(x=x, y=fm.outflow, name='مصروف', marker_color=RED), line(x, fm.balance, 'رصيد المزرعة', BLUE)])
     fig.update_layout(barmode='group')
@@ -29,12 +30,27 @@ def home(user):
     rows = [[r.tdate, lg.cat_label(r.category), ('+' if r.kind == 'in' else '−') + n3(r.amount), r.party or r.member or '', r.note or ''] for r in recent.itertuples()]
     notes = []
     if f['emergency'] < 3000: notes.append(note(f'الطوارئ مستنزفة لتغطية عجز المزرعة. المتبقي {_fm(f["emergency"])} من 3,000 ر.ع.', 'red'))
-    notes.append(note('عقد إيجار محل الغاز ينتهي 6-2027 ويُفقد الدخل 125 ر.ع شهرياً.', 'yellow'))
-    notes.append(note('إشراف الخال علي من صندوق المشاريع مؤقت حتى 1-2-2027.', 'blue'))
+    gas = recur.by_id('gas')
+    if gas and gas.get('end'):
+        notes.append(note(f'عقد إيجار محل الغاز ينتهي {lg.mlabel(gas["end"])} ويُفقد الدخل {_fm(gas["amount"])} ر.ع شهرياً.', 'yellow'))
+    openact = db.q("SELECT title,due FROM actions WHERE status='open' ORDER BY CASE WHEN due='' OR due IS NULL THEN '9999' ELSE due END, id").head(5) if True else None
+    auto = actions.auto_actions()
+    todo_items = [html.Div([html.Span(a['title'])], className='mini') for a in auto[:4]] + [html.Div([html.Span(r.title), html.Span(r.due or '', className='mini-d')], className='mini') for r in openact.itertuples()]
     return page('الرئيسية', f'كل المبالغ بالريال العُماني. السجلات مكتملة حتى {lg.mlabel(tx.tdate.max()[:7])}.', cards(kp), *notes,
                 section('أداء المزرعة شهرياً', chart(fig, ['الشهر', 'دخل', 'مصروف', 'الرصيد'], [[lg.mlabel(a), _fm(b), _fm(c), _fm(d)] for a, b, c, d in zip(fm.ym, fm.income, fm.outflow, fm.balance)], height=330, label='أداء المزرعة')),
+                section('إجراءات تحتاج متابعة', *(todo_items or [dmc.Text('لا شيء.', c='dimmed')]), dcc.Link('كل الإجراءات ←', href='/actions', className='more')),
+                section('أين ذهب مال الشهر الماضي حسب الصندوق', fund_out_table(tx)),
                 html.Div([section('مطلوب هذا الشهر', table(['العضو', 'المتأخر', 'الالتزام'], todo, left=1) if todo else dmc.Text('لا متأخرات.')),
                           section('آخر المعاملات', table(['التاريخ', 'التصنيف', 'المبلغ', 'الطرف', 'ملاحظة'], rows, left=(0, 1, 3, 4)))], className='two'))
+
+
+def fund_out_table(tx, ym=None):
+    """المصروف حسب الصندوق لشهر معين (افتراضياً آخر شهر فيه حركة)، مع رابط لكل صندوق."""
+    d = lg.signed(tx); d = d[d.eff < 0]
+    ym = ym or (d.tdate.str[:7].max() if len(d) else lg.cur_month()); d = d[d.tdate.str[:7] == ym]
+    tot = -d.eff.sum() or 1
+    rows = [html.Div([dcc.Link(lg.FUNDS[k], href='/fund/' + k, className='fo-name'), html.Span(_fm(-v), className='fo-v'), html.Div(html.Div(style={'width': f'{-v / tot * 100:.0f}%'}, className='bk-fill'), className='bk-bar')], className='fo') for k, v in d.groupby('fund').eff.sum().sort_values().items()]
+    return html.Div([dmc.Text(lg.mlabel(ym), size='sm', c='dimmed', mb=6), *(rows or [dmc.Text('لا مصروف.', c='dimmed')])])
 
 
 def money(user):
@@ -59,14 +75,14 @@ def members(user):
     for r in late.itertuples():
         msg = lg.reminder_text(r.name, r.monthly, r.balance, ym); ph = ''.join(c for c in r.phone if c.isdigit())
         items.append(html.Div([html.B(f'{r.name} — متأخر {n3(-r.balance)} ر.ع'), html.Pre(msg, className='msg'),
-                               html.A('إرسال واتساب', href=f'https://wa.me/{ph}?text={urllib.parse.quote(msg)}', target='_blank', rel='noopener noreferrer', className='wa') if ph else dmc.Text('أضف رقم الواتساب في «الأعضاء والقواعد».', size='sm', c='dimmed')], className='card', style={'margin': '6px 0'}))
+                               html.A('إرسال واتساب', href=f'https://wa.me/{ph}?text={urllib.parse.quote(i18n.tr(msg))}', target='_blank', rel='noopener noreferrer', className='wa') if ph else dmc.Text('أضف رقم الواتساب في «الأعضاء والقواعد».', size='sm', c='dimmed')], className='card', style={'margin': '6px 0'}))
     return page('المساهمات', f'الاستحقاق شهري. المتأخر = المسدد − المستحق (حتى {lg.mlabel(ym)}).',
                 cards([('الالتزام الشهري', n3(st[st.active].monthly.sum()), f'{int(st.active.sum())} أعضاء نشطين'), ('المتأخرات', n3(-late.balance.sum()) if len(late) else '0', ', '.join(late.name) or None, 'bad' if len(late) else 'ok'),
                        ('نسبة التحصيل', f'{lg.collection_rate():.0%}', 'منذ 2026'), ('التراكمي (2025+2026)', n3(st.total.sum()), None)]),
                 section('حالة كل عضو', table(['العضو', 'الالتزام', 'أشهر', 'المستحق', 'المسدد', 'الرصيد', '2025', 'التراكمي'], rows, left=1)),
                 section('جدول الاستلام 2026', table(['العضو'] + lg.MON, mrows, left=1)),
                 section('رسالة الجروب', html.Pre(grp, className='msg', id='grp-msg'), html.Div([dcc.Clipboard(target_id='grp-msg', title='نسخ', style={'display': 'inline-block', 'fontSize': 22, 'margin': '0 6px'}),
-                        html.A('فتح واتساب', href='https://wa.me/?text=' + urllib.parse.quote(grp), target='_blank', rel='noopener noreferrer', className='wa')]), helper='انسخ الرسالة أو افتح واتساب مباشرة.'),
+                        html.A('فتح واتساب', href='https://wa.me/?text=' + urllib.parse.quote(i18n.tr(grp)), target='_blank', rel='noopener noreferrer', className='wa')]), helper='انسخ الرسالة أو افتح واتساب مباشرة.'),
                 section('تذكير فردي', *(items or [dmc.Text('لا متأخرات حالياً.', c='dimmed')])))
 
 
@@ -80,13 +96,16 @@ def summary(user):
 def summary_body(ym):
     tx = db.txns(); s = lg.month_summary(ym, tx); st = lg.member_status(ym, tx); net = s['income'] - s['expense']
     fig = go.Figure(go.Bar(x=['الدخل', 'المصروف', 'الصافي'], y=[s['income'], s['expense'], net], marker_color=[GREEN, RED, BLUE]))
+    mm = tx[(tx.category == 'members') & (tx.tdate.str[:7] == ym)]; paid = mm.groupby('member').amount.sum().to_dict()
     tb = lambda ser: [[a, n3(b)] for a, b in ser.items()]
     txt = lg.summary_text(s, st)
     return [cards([('الدخل', _fm(s['income']), None), ('المصروف', _fm(s['expense']), f'ثوابت {_fm(s["fixed"])} — مشاريع {_fm(s["projects"])}'), ('الصافي', _fm(net), None, 'ok' if net >= 0 else 'bad'), ('رصيد الحساب آخر الشهر', _fm(s['close']), f'أول الشهر {_fm(s["open"])}')]),
             html.Div([section('الدخل حسب البند', table(['البند', 'ر.ع'], tb(s['inc']))), section('المصروف حسب البند', table(['البند', 'ر.ع'], tb(s['out'])))], className='two'),
+            html.Div([section('توزيع الصناديق الآن', table(['الصندوق', 'الرصيد'], [[lg.FUNDS[k], _fm(v)] for k, v in ((k, lg.funds(tx).get(k, 0)) for k in lg.FUND_ORDER)]), helper=f'رصيد الحساب: {_fm(lg.funds(tx)["bank"])}'), section('المصروف حسب الصندوق', fund_out_table(tx, ym))], className='two'),
+            section('مساهمات الشهر', table(['العضو', 'الالتزام', 'المدفوع هذا الشهر', 'الحالة'], [[r.name, n3(r.monthly), n3(paid.get(r.name, 0)), 'مسدّد' if paid.get(r.name, 0) + 1e-9 >= r.monthly else 'لم يسدّد'] for r in st[st.active & (st.monthly > 0)].itertuples()], left=(0, 3))),
             section('الشهر في رسم', chart(fig, ['', 'ر.ع'], [['الدخل', _fm(s['income'])], ['المصروف', _fm(s['expense'])], ['الصافي', _fm(net)]], height=240, label='ملخص الشهر')),
             section('نص للمشاركة', html.Pre(txt, className='msg', id='s-msg'), html.Div([dcc.Clipboard(target_id='s-msg', title='نسخ', style={'display': 'inline-block', 'fontSize': 22, 'margin': '0 6px'}),
-                    html.A('فتح واتساب', href='https://wa.me/?text=' + urllib.parse.quote(txt), target='_blank', rel='noopener noreferrer', className='wa')]))]
+                    html.A('فتح واتساب', href='https://wa.me/?text=' + urllib.parse.quote(i18n.tr(txt)), target='_blank', rel='noopener noreferrer', className='wa')]))]
 
 
 def funds(user):
@@ -111,7 +130,7 @@ PRESETS = {'nothing': 'بدون أي إجراء (الالتزام الحالي)'
 
 
 def preset_params(key, rate):
-    p = {'collection': 1.0, 'increase': 0.0, 'rent': 0.0, 'workers': list(lg.WORKERS), 'wage_cut': 0.0}
+    p = {'collection': 1.0, 'increase': 0.0, 'rent': 0.0, 'workers': list(lg.workers()), 'wage_cut': 0.0}
     if key == 'nothing': p['collection'] = rate
     if key in ('rent', 'workers'): p['rent'] = 350.0
     if key == 'workers': p['workers'] = ['كريم', 'عبدالستار', 'امتياز']
@@ -131,12 +150,12 @@ def plan(user):
     sel = lambda k, label, v, data, **kw: dmc.Select(id={'type': 'pj', 'k': k}, label=label, value=v, data=data, allowDeselect=False, **kw)
     return page('تصور سداد العجز', f'«إذا ما عملنا شيء، متى يصفّر الحساب؟» تقدير يبدأ من أرصدة اليوم ({lg.mlabel(sm)} وما بعده). غيّر أي مدخل وتتبعه الأرقام.',
         section('مقارنة السيناريوهات', table(['السيناريو', 'يصفّر الحساب في', 'الرصيد 12-2027', 'الرصيد 12-2028', 'الرصيد 12-2030', 'زيادة كل عضو لاستعادة الطوارئ'], rows, left=1),
-                helper='الأساس: اشتراكات 525، حشيش 222.5، ماء العزب 135، إيجار الغاز 125 حتى 5-2027. المصروف: رواتب 590، جمعية 400 حتى 12-2028، MG 100 حتى 8-2030، والدة 100، كهرباء 135، مزرعة 82، تغذية البيت والخيرية 70.'),
+                helper='الأساس: اشتراكات 525، حشيش 222.5، ماء العزب 135، إيجار الغاز 125 حتى 6-2027. المصروف: رواتب 590، جمعية 400 حتى 12-2028، MG 100 حتى 8-2030، والدة 100، كهرباء 135، مزرعة 82، تغذية البيت والخيرية 70.'),
         section('جرّب خطتك', dmc.SegmentedControl(id='pj-preset', value='nothing', data=[{'value': k, 'label': v} for k, v in PRESETS.items()], mb='md', fullWidth=True),
                 dmc.SimpleGrid([num('collection', 'نسبة التزام الأعضاء %', round(rate * 100), min=0, max=100, step=1), num('increase', 'زيادة كل عضو شهرياً', 0, min=0, max=500, step=5),
                                 sel('inc_start', 'تبدأ الزيادة من', '2027-02', months), num('rent', 'إيجار السكن شهرياً', 0, min=0, max=3000, step=10), sel('rent_start', 'يبدأ التأجير من', '2027-04', months),
-                                dmc.MultiSelect(id={'type': 'pj', 'k': 'workers'}, label='العمال المستمرون', value=list(lg.WORKERS), data=list(lg.WORKERS)), num('wage_cut', 'تخفيض الرواتب %', 0, min=0, max=50, step=5),
-                                sel('gas_end', 'آخر شهر لإيجار الغاز', '2027-05', months), num('grass', 'دخل الحشيش شهرياً', 222.5, min=0, max=3000, step=10)], cols={'base': 1, 'sm': 3}), html.Div(id='pj-out')),
+                                dmc.MultiSelect(id={'type': 'pj', 'k': 'workers'}, label='العمال المستمرون', value=list(lg.workers()), data=[{'value': n, 'label': n} for n in lg.workers()]), num('wage_cut', 'تخفيض الرواتب %', 0, min=0, max=50, step=5),
+                                sel('gas_end', 'آخر شهر لإيجار الغاز', (recur.by_id('gas') or {}).get('end') or '2027-06', months), num('grass', 'دخل الحشيش شهرياً', 222.5, min=0, max=3000, step=10)], cols={'base': 1, 'sm': 3}), html.Div(id='pj-out')),
         section('سيناريوهات محفوظة', html.Div([dmc.TextInput(id='scenario-name', placeholder='الاسم، مثل: تأجير السكن + 40 لكل عضو', style={'flex': 1}, **{'aria-label': 'اسم السيناريو'}),
                 dmc.Button('احفظ هذا السيناريو', id='scenario-save', variant='default')], style={'display': 'flex', 'gap': 8}, className='noprint') if user.role == 'admin' else None,
                 html.Div(id='scenario-list', style={'marginTop': 12}), helper='يُحفظ حتى ثلاثة للمقارنة في اجتماع الشركة.'))
@@ -146,7 +165,7 @@ def params_from(values, rate):
     g = lambda k, d: values.get(k) if values.get(k) not in (None, '') else d
     st = lg.member_status(); a = st[st.active]
     return dict(collection=min(1.0, max(0.0, float(g('collection', rate * 100)) / 100)), increase=max(0.0, float(g('increase', 0))), inc_start=g('inc_start', '2027-02'), rent=max(0.0, float(g('rent', 0))),
-                rent_start=g('rent_start', '2027-04'), workers=[w for w in (values.get('workers') or []) if w in lg.WORKERS], wage_cut=min(.5, max(0.0, float(g('wage_cut', 0)) / 100)), gas_end=g('gas_end', '2027-05'),
+                rent_start=g('rent_start', '2027-04'), workers=[w for w in (values.get('workers') or []) if w in lg.workers()], wage_cut=min(.5, max(0.0, float(g('wage_cut', 0)) / 100)), gas_end=g('gas_end', (recur.by_id('gas') or {}).get('end') or '2027-06'),
                 grass=max(0.0, float(g('grass', 222.5))), commit=float(a.monthly.sum()), n_members=int((a.monthly > 0).sum()))
 
 
@@ -164,4 +183,4 @@ def plan_result(p):
         section('الدخل والمصروف', chart(fig2, ['الشهر', 'دخل', 'مصروف'], [[a, omr(b), omr(c)] for a, b, c in zip(x, df.income, df.outflow)], 300, 'دخل ومصروف متوقع'))])
 
 
-PAGES = {'/': ('الرئيسية', home), '/money': ('الحركات', money), '/members': ('المساهمات', members), '/summary': ('الملخص الشهري', summary), '/funds': ('الصناديق والعجز', funds), '/plan': ('تصور سداد العجز', plan)}
+PAGES = {'/': ('🏠 الرئيسية', home), '/actions': ('✅ الإجراءات', actions.page_actions), '/fund': ('🗂️ حركة الصناديق', fundview.page_fund), '/money': ('📒 الحركات', money), '/members': ('👥 المساهمات', members), '/summary': ('📊 الملخص الشهري', summary), '/funds': ('⚖️ الصناديق والعجز', funds), '/plan': ('🔮 تصور سداد العجز', plan)}

@@ -2,14 +2,16 @@
 import base64, datetime as dt, json, secrets
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import dash_mantine_components as dmc
-from dash import Input, Output, State, callback, ctx, dcc, html, no_update
+from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
 from flask_login import current_user
 import auth, db, logic as lg, notify
 from ui import cards, grid, note, omr, page, section, table
 
 CATS_ENTRY = [k for k in lg.CATS if k != 'members']
 LABELS = {k: v[0] for k, v in lg.CATS.items()}
+import i18n
 BY_LABEL = {v: k for k, v in LABELS.items()}
+BY_LABEL.update({i18n._one(v): k for k, v in LABELS.items()})
 
 
 def money(v):
@@ -43,29 +45,43 @@ def select_col(field, name, values, **kw):
 
 
 def blank():
-    return dict(category=LABELS['farm'], day='', member='', party='', amount=None, note='')
+    return dict(category=i18n.tr(LABELS['farm']), day='', member='', party='', amount=None, note='')
 
 
 # ---------------------------------------------------------------- التحديث الشهري
+import recur
+
+
+def tick(kind, key, name, sub, amount, checked, hint=None):
+    """صف قابل للتأشير: خانة + اسم + مبلغ قابل للتعديل."""
+    return html.Div([dmc.Checkbox(id={'type': kind + '-on', 'k': key}, checked=checked, size='lg'),
+                     html.Div([html.Div(name, className='tk-name'), html.Div(hint or sub, className='tk-sub')], className='tk-main'),
+                     dmc.NumberInput(id={'type': kind + '-amt', 'k': key}, value=amount, min=0, decimalScale=3, hideControls=True, w=104, suffix=' ر.ع')], className='tick' + ('' if checked else ' off'))
+
+
 def update(user):
-    month = next_month(); mem = db.members(); a = lg.member_status(month)
+    month = next_month(); a = lg.member_status(month)
     act = a[a.active & (a.monthly > 0)]
-    people = [dict(member=r.name, paid=True, amount=float(r.monthly), note='') for r in act.itertuples()]
+    mrows = [tick('mp', r.name, r.name, (f'التزام {lg.n3(r.monthly)} · متأخر {lg.n3(-r.balance)}' if r.balance < -0.0005 else f'التزام {lg.n3(r.monthly)}'), float(r.monthly), True) for r in act.itertuples()]
+    fin = recur.due(month, 'in'); fout = recur.due(month, 'out')
+    irows = [tick('fi', i['id'], i['name'], i.get('note') or '', float(i['amount']), float(i['amount']) > 0, hint=('متوقف حالياً' if float(i['amount']) == 0 else i.get('note'))) for i in fin]
+    orows = [tick('fo', i['id'], i['name'], i.get('note') or '', float(i['amount']), float(i['amount']) > 0) for i in fout]
+    mem = db.members()
     edit = dict(editable=True, filter=False, sortable=False)
     small = dict(options={'pagination': False, 'domLayout': 'autoHeight', 'singleClickEdit': True, 'stopEditingWhenCellsLoseFocus': True}, style={'width': '100%', 'height': None})
-    return page('التحديث الشهري', 'أكمل الخطوات الأربع، راجع الملخص ثم انشر. لا يُحفظ شيء قبل النشر.',
-        section('1. المساهمات', dmc.TextInput(id='mu-month', label='الشهر (سنة-شهر)', value=month, w=200, mb='sm'),
-                grid('mu-people', [dict(field='member', headerName='العضو', width=130, filter=False), dict(field='paid', headerName='دفع', width=90, editable=True, cellDataType='boolean', filter=False),
-                                   dict(field='amount', headerName='المبلغ', width=130, **edit), dict(field='note', headerName='ملاحظة', flex=1, minWidth=160, **edit)], people, **small),
-                helper='ألغِ علامة من لم يدفع. تغذية صندوقي البيت والخيرية (70) تُحتسب تلقائياً.'),
-        section('2. الدخل الآخر والمصروف', grid('mu-entries', [select_col('category', 'البند', [LABELS[k] for k in CATS_ENTRY], width=230), dict(field='day', headerName='اليوم', width=80, **edit), select_col('member', 'العضو (اختياري)', [''] + list(mem.name), width=140),
+    return page('التحديث الشهري', 'أؤشر ما دُفع وما استُلم، راجع الملخص ثم انشر. لا يُحفظ شيء قبل النشر.',
+        html.Div([dmc.TextInput(id='mu-month', label='الشهر (سنة-شهر)', value=month, w=170), html.Div(id='mu-live', className='live')], className='mu-top'),
+        section('1. مساهمات الأعضاء', html.Div(mrows, className='ticks'), helper='ألغِ التأشير عمّن لم يدفع. عدّل المبلغ إن اختلف.'),
+        section('2. الدخل الثابت', html.Div(irows or [dmc.Text('لا بنود.', c='dimmed')], className='ticks'), helper='مثل إيجار الغاز. إيجار السكن متوقف (صفر) حتى تضع له مبلغاً في الإعدادات.'),
+        section('3. المصروف الثابت', html.Div(orows or [dmc.Text('لا بنود.', c='dimmed')], className='ticks'), helper='رواتب العمال والكهرباء والأقساط. عدّل الكهرباء حسب الفاتورة، وأزل التأشير عمّا لم يُدفع.'),
+        section('4. دخل أو مصروف آخر', grid('mu-entries', [select_col('category', 'البند', [i18n.tr(LABELS[k]) for k in CATS_ENTRY], width=230), dict(field='day', headerName='اليوم', width=80, **edit), select_col('member', 'العضو (اختياري)', [''] + list(mem.name), width=140),
                                   dict(field='party', headerName='الطرف / المستفيد', width=170, **edit), dict(field='amount', headerName='المبلغ', width=120, **edit), dict(field='note', headerName='ملاحظة', flex=1, minWidth=200, **edit)], [blank()], **small),
-                dmc.Button('أضف سطراً', id='mu-add', variant='default', mt='sm'), helper='اضغط الخلية للكتابة أو الاختيار. الصندوق يتحدد من البند. اترك المبلغ فارغاً لتخطي السطر.'),
-        section('3. مطابقة البنك', dmc.NumberInput(id='mu-bank', label='رصيد تطبيق البنك (ر.ع)', value=None, decimalScale=3, thousandSeparator=',', w=260), dmc.TextInput(id='mu-reason', label='السبب، فقط إن اختلف البنك عن السجلات', mt='sm')),
-        section('4. المراجعة والنشر', dmc.Group([dmc.Button('افحص هذا الشهر', id='mu-check'), dmc.Button('انشر', id='mu-publish', color='green', disabled=True)]), html.Div(id='mu-review', style={'marginTop': 14})))
+                dmc.Button('أضف سطراً', id='mu-add', variant='default', mt='sm'), helper='للمشاريع والخيرية والبيت والمصاريف غير المعتادة. الصندوق يتحدد من البند. اترك المبلغ فارغاً لتخطي السطر.'),
+        section('5. مطابقة البنك', dmc.NumberInput(id='mu-bank', label='رصيد تطبيق البنك (ر.ع)', value=None, decimalScale=3, thousandSeparator=',', w=260), dmc.TextInput(id='mu-reason', label='السبب، فقط إن اختلف البنك عن السجلات', mt='sm')),
+        section('6. المراجعة والنشر', dmc.Group([dmc.Button('افحص هذا الشهر', id='mu-check', size='md'), dmc.Button('انشر', id='mu-publish', color='green', disabled=True, size='md')]), html.Div(id='mu-review', style={'marginTop': 14})))
 
 
-def prepare(month_text, people, entries, bank, reason):
+def prepare(month_text, mp_on, mp_k, mp_amt, fi_on, fi_k, fi_amt, fo_on, fo_k, fo_amt, entries, bank, reason):
     errors, warnings, rows = [], [], []
     try:
         month = parse_month(month_text)
@@ -78,27 +94,39 @@ def prepare(month_text, people, entries, bank, reason):
         errors.append(f'{lg.mlabel(next_month())} لم يُنشر بعد. انشر الأشهر بالترتيب.')
 
     def add(cat, amount, **k):
+        label = LABELS.get(cat, cat)
         try:
-            a = money(amount)
+            a = money(amount if amount not in (None, '') else 0)
         except ValueError as exc:
-            errors.append(f'{LABELS.get(cat, cat)}: {exc}.'); return
+            errors.append(f'{label}: {exc}.'); return
         if a < 0:
-            errors.append(f'{LABELS.get(cat, cat)}: المبلغ لا يقل عن صفر.')
+            errors.append(f'{label}: المبلغ لا يقل عن صفر.')
         elif a:
             rows.append(dict(tdate=f'{month}-{k.get("day") or "01"}', kind=lg.CATS[cat][1], category=cat, amount=a, member=k.get('member') or '', party=k.get('party') or '', note=(k.get('note') or '').strip()[:1000]))
     mem = set(db.members().name)
-    for p in people or []:
-        if p.get('member') not in mem:
+    for on, k, a in zip(mp_on or [], mp_k or [], mp_amt or []):
+        name = k['k']
+        if name not in mem:
             errors.append('تغيّرت قائمة الأعضاء. أعد تحميل الصفحة.'); continue
-        if p.get('paid'):
-            add('members', p.get('amount') or 0, member=p['member'], party=p['member'], note=p.get('note'))
+        if on:
+            add('members', a, member=name, party=name)
         else:
-            warnings.append(f'{p["member"]} غير مؤشّر كمسدّد.')
-    already = db.txns()
-    already = already[already.tdate.str[:7] == month]
-    for r in [r for r in rows if r['category'] == 'members']:
-        if len(already[(already.category == 'members') & (already.member == r['member'])]):
-            errors.append(f'{r["member"]} لديه مساهمة مسجلة في {lg.mlabel(month)}. ألغِ علامته في الخطوة 1.')
+            warnings.append(f'{name} غير مؤشّر كمسدّد.')
+    fixed = {i['id']: i for i in recur.items()}
+    for kind, ons, ks, amts in (('in', fi_on, fi_k, fi_amt), ('out', fo_on, fo_k, fo_amt)):
+        for on, k, a in zip(ons or [], ks or [], amts or []):
+            it = fixed.get(k['k'])
+            if not it:
+                errors.append('تغيّرت البنود الثابتة. أعد تحميل الصفحة.'); continue
+            if on:
+                add(it['cat'], a, party=it.get('party') or it['name'], note=f'{it["name"]} — {lg.mlabel(month)}')
+            elif float(it['amount']) > 0:
+                warnings.append(f'«{it["name"]}» غير مؤشّر: ' + ('لم يُستلم هذا الشهر.' if kind == 'in' else 'لم يُدفع هذا الشهر.'))
+    already = db.txns(); already = already[already.tdate.str[:7] == month]
+    for r in rows:
+        dup = already[(already.category == r['category']) & ((already.member == r['member']) if r['category'] == 'members' else (already.party == r['party']))]
+        if len(dup):
+            errors.append(f'«{r["party"] or r["member"]}» لديه {LABELS[r["category"]]} مسجّل في {lg.mlabel(month)}. ألغِ تأشيره.')
     for e in entries or []:
         if e.get('amount') in (None, ''):
             continue
@@ -115,15 +143,26 @@ def prepare(month_text, people, entries, bank, reason):
     if cash < 0:
         warnings.append('رصيد الحساب سيصبح بالسالب.')
     if bank in (None, ''):
-        errors.append('اكتب رصيد البنك في الخطوة 3.'); bank = None
+        errors.append('اكتب رصيد البنك في الخطوة 5.'); bank = None
     else:
         bank = money(bank)
         if bank != cash and not (reason or '').strip():
-            errors.append(f'البنك يُظهر {omr(bank, 3)} والسجلات تعطي {omr(cash, 3)}. صحّح الفرق {omr(bank - cash, 3)} أو اكتب السبب في الخطوة 3.')
+            errors.append(f'البنك يُظهر {omr(bank, 3)} والسجلات تعطي {omr(cash, 3)}. صحّح الفرق {omr(bank - cash, 3)} أو اكتب السبب في الخطوة 5.')
     return dict(errors=list(dict.fromkeys(errors)), warnings=list(dict.fromkeys(warnings)), rows=rows, month=month, cash=cash, bank=bank)
 
 
-FORM = [State('mu-month', 'value'), State('mu-people', 'rowData'), State('mu-entries', 'rowData'), State('mu-bank', 'value'), State('mu-reason', 'value')]
+FORM = [State('mu-month', 'value'), State({'type': 'mp-on', 'k': ALL}, 'checked'), State({'type': 'mp-on', 'k': ALL}, 'id'), State({'type': 'mp-amt', 'k': ALL}, 'value'),
+        State({'type': 'fi-on', 'k': ALL}, 'checked'), State({'type': 'fi-on', 'k': ALL}, 'id'), State({'type': 'fi-amt', 'k': ALL}, 'value'),
+        State({'type': 'fo-on', 'k': ALL}, 'checked'), State({'type': 'fo-on', 'k': ALL}, 'id'), State({'type': 'fo-amt', 'k': ALL}, 'value'),
+        State('mu-entries', 'rowData'), State('mu-bank', 'value'), State('mu-reason', 'value')]
+
+
+@callback(Output('mu-live', 'children'), Input({'type': 'mp-on', 'k': ALL}, 'checked'), Input({'type': 'mp-amt', 'k': ALL}, 'value'), Input({'type': 'fi-on', 'k': ALL}, 'checked'), Input({'type': 'fi-amt', 'k': ALL}, 'value'),
+          Input({'type': 'fo-on', 'k': ALL}, 'checked'), Input({'type': 'fo-amt', 'k': ALL}, 'value'))
+def live_totals(mo, ma, io, ia, oo, oa):
+    tot = lambda on, am: sum(float(a or 0) for o, a in zip(on or [], am or []) if o)
+    i, o = tot(mo, ma) + tot(io, ia), tot(oo, oa)
+    return [html.Div([html.Span('دخل'), html.B(omr(i, 1))], className='lv in'), html.Div([html.Span('مصروف'), html.B(omr(o, 1))], className='lv out'), html.Div([html.Span('الصافي'), html.B(omr(i - o, 1))], className='lv ' + ('in' if i >= o else 'out'))]
 
 
 @callback(Output('mu-entries', 'rowData'), Input('mu-add', 'n_clicks'), State('mu-entries', 'rowData'), prevent_initial_call=True)
@@ -162,7 +201,7 @@ def publish(_, *form):
             c.execute(text("INSERT INTO transactions (tdate,kind,amount,category,member,party,note,source,cancelled,created_by,created_at) VALUES (:tdate,:kind,:amount,:category,:member,:party,:note,'تحديث شهري',0,:by,:t)"),
                       {**x, 'amount': float(x['amount']), 'by': who, 't': db.now()})
         c.execute(text('DELETE FROM months WHERE month=:m'), {'m': m})
-        c.execute(text('INSERT INTO months (month,locked,bank_balance,note) VALUES (:m,1,:b,:n)'), {'m': m, 'b': float(r['bank']), 'n': (form[4] or '').strip()[:300] or None})
+        c.execute(text('INSERT INTO months (month,locked,bank_balance,note) VALUES (:m,1,:b,:n)'), {'m': m, 'b': float(r['bank']), 'n': (form[-1] or '').strip()[:300] or None})
     db.log(who, f'نشر {lg.mlabel(m)}: {len(r["rows"])} حركة، الرصيد {omr(r["cash"], 3)}، البنك {omr(r["bank"], 3)}')
     return note(f'نُشر {lg.mlabel(m)} وقُفل.', 'green', 'تم'), True
 
@@ -205,9 +244,46 @@ def people(user):
     return page('الأعضاء والقواعد', 'غيّر الالتزام أو أضف رقم واتساب. التغيير يسري على الحسابات فوراً.',
         section('الأعضاء', grid('mem-grid', cols, m[['name', 'monthly', 'start_month', 'end_month', 'opening_credit', 'phone']].to_dict('records'), options={'pagination': False, 'domLayout': 'autoHeight', 'singleClickEdit': True}, style={'height': None}),
                 dmc.Button('احفظ الأعضاء', id='mem-save', mt='sm'), html.Div(id='mem-out'), helper='اترك «ينتهي» فارغاً للعضو المستمر. أرقام الواتساب بصيغة 968XXXXXXXX.'),
+        section('البنود الشهرية الثابتة', grid('rc-grid', rc_cols(), recur.items(), options={'pagination': False, 'domLayout': 'autoHeight', 'singleClickEdit': True}, style={'height': None}),
+                dmc.Group([dmc.Button('احفظ البنود', id='rc-save'), dmc.Button('أضف بنداً', id='rc-add', variant='default'), dmc.Button('أضف عاملاً', id='rc-add-w', variant='default')], mt='sm'), html.Div(id='rc-out'),
+                helper='تظهر هذه البنود مؤشَّرة في التحديث الشهري. المبلغ صفر = متوقف (مثل إيجار السكن). «ينتهي» فارغ = مستمر. النوع: in دخل، out مصروف. التصنيف مفتاح البند (wage, mom, elec, mg, jam, gas, rent...).'),
         section('عضو جديد', dmc.SimpleGrid([dmc.TextInput(id='nm-name', label='الاسم'), dmc.NumberInput(id='nm-monthly', label='الالتزام الشهري', min=0), dmc.TextInput(id='nm-start', label='يبدأ من', value=lg.cur_month())], cols={'base': 1, 'sm': 3}), dmc.Button('أضف', id='nm-add', mt='sm', variant='default'), html.Div(id='nm-out')),
         section('فرضيات', dmc.SimpleGrid([dmc.NumberInput(id='as-home', label='تغذية صندوق البيت شهرياً', value=lg.S('home_alloc'), min=0), dmc.NumberInput(id='as-char', label='تغذية صندوق الخيرية شهرياً', value=lg.S('charity_alloc'), min=0),
                 dmc.TextInput(id='as-days', label='أيام التذكير من الشهر', value=str(lg.S('reminder_days')))], cols={'base': 1, 'sm': 3}), dmc.Button('احفظ', id='as-save', mt='sm'), html.Div(id='as-out')))
+
+
+def rc_cols():
+    e = dict(editable=True, filter=False, sortable=False)
+    return [dict(field='name', headerName='البند', width=200, **e), dict(field='kind', headerName='النوع', width=90, cellEditor='agSelectCellEditor', cellEditorParams={'values': ['in', 'out']}, **e), dict(field='cat', headerName='التصنيف', width=110, **e),
+            dict(field='amount', headerName='المبلغ', width=110, **e), dict(field='party', headerName='الطرف', width=140, **e), dict(field='start', headerName='يبدأ', width=110, **e), dict(field='end', headerName='ينتهي', width=110, **e), dict(field='note', headerName='ملاحظة', flex=1, minWidth=200, **e)]
+
+
+@callback(Output('rc-grid', 'rowData'), Input('rc-add', 'n_clicks'), Input('rc-add-w', 'n_clicks'), State('rc-grid', 'rowData'), prevent_initial_call=True)
+@auth.admin_only
+def rc_add(_, __, rows):
+    w = ctx.triggered_id == 'rc-add-w'
+    return (rows or []) + [dict(id=('w_' if w else 'n') + secrets.token_hex(3), name='راتب عامل جديد' if w else 'بند جديد', kind='out', cat='wage' if w else 'small', amount=0, party='اسم العامل' if w else '', start=lg.cur_month(), end='', note='')]
+
+
+@callback(Output('rc-out', 'children'), Input('rc-save', 'n_clicks'), State('rc-grid', 'rowData'), prevent_initial_call=True)
+@auth.admin_only
+def rc_save(_, rows):
+    out = []
+    try:
+        for r in rows or []:
+            k = r.get('kind')
+            if k not in ('in', 'out') or r.get('cat') not in lg.CATS or lg.CATS[r['cat']][1] != k or r['cat'] == 'members':
+                raise ValueError(f"«{r.get('name')}»: نوع أو تصنيف غير صحيح")
+            a = float(money(r.get('amount') or 0))
+            if a < 0:
+                raise ValueError(f"«{r.get('name')}»: المبلغ سالب")
+            st = parse_month(r.get('start')); en = parse_month(r['end']) if (r.get('end') or '').strip() else ''
+            out.append(dict(id=str(r.get('id') or 'n' + secrets.token_hex(3)), name=str(r.get('name') or '').strip()[:80] or 'بند', kind=k, cat=r['cat'], amount=a, party=str(r.get('party') or '').strip()[:80], start=st, end=en, note=str(r.get('note') or '').strip()[:200]))
+    except (ValueError, TypeError) as exc:
+        return note(str(exc))
+    recur.save(out)
+    db.log(current_user.username, f'تعديل البنود الثابتة ({len(out)} بنداً)')
+    return note('تم الحفظ. أعد تحميل صفحة التحديث الشهري.', 'green')
 
 
 @callback(Output('mem-out', 'children'), Input('mem-save', 'n_clicks'), State('mem-grid', 'rowData'), prevent_initial_call=True)

@@ -42,6 +42,9 @@ def init():
             failures INTEGER DEFAULT 0, locked_until VARCHAR(25))'''))
         c.execute(text(f'''CREATE TABLE IF NOT EXISTS change_history (
             id {PK}, at VARCHAR(25), who VARCHAR(60), what TEXT)'''))
+        c.execute(text(f'''CREATE TABLE IF NOT EXISTS actions (
+            id {PK}, title VARCHAR(200) NOT NULL, detail TEXT, due VARCHAR(10), status VARCHAR(8) DEFAULT 'open',
+            created_by VARCHAR(60), created_at VARCHAR(25), done_at VARCHAR(25))'''))
         c.execute(text(f'''CREATE TABLE IF NOT EXISTS scenarios (
             id {PK}, name VARCHAR(60), inputs TEXT, created_by VARCHAR(60))'''))
 

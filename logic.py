@@ -1,6 +1,7 @@
 import datetime as dt
 import pandas as pd
 import db
+from i18n import tr
 
 # key: (label, kind, fund, group)
 CATS = {
@@ -114,10 +115,11 @@ def member_matrix(year, tx=None):
     return d.pivot_table(index='member', columns='m', values='amount', aggfunc='sum', fill_value=0)
 
 def reminder_text(name, monthly, balance, ym):
-    base = f'السلام عليكم {name}، تذكير بمساهمة شركة روضان الشهرية لشهر {mlabel(ym)} بقيمة {n3(monthly)} ر.ع.'
-    if balance < -0.0005: base += f' المتأخر حتى الآن {n3(-balance)} ر.ع. نرجو التحويل لحساب الشركة وإرسال الإيصال في الجروب.'
-    else: base += ' نرجو التحويل لحساب الشركة وإرسال الإيصال في الجروب.'
-    return base + ' جزاك الله خيراً.'
+    parts = [tr(f'السلام عليكم {name}، تذكير بمساهمة شركة روضان الشهرية لشهر {mlabel(ym)} بقيمة {n3(monthly)} ر.ع.')]
+    if balance < -0.0005: parts.append(tr(f' المتأخر حتى الآن {n3(-balance)} ر.ع. نرجو التحويل لحساب الشركة وإرسال الإيصال في الجروب.'))
+    else: parts.append(tr(' نرجو التحويل لحساب الشركة وإرسال الإيصال في الجروب.'))
+    parts.append(tr(' جزاك الله خيراً.'))
+    return ''.join(parts)
 
 # ---------- monthly summary
 def month_summary(ym, tx=None):
@@ -144,10 +146,14 @@ def summary_text(s, mem_status=None):
     return '\n'.join(t)
 
 # ---------- projection
-WORKERS = {'كريم': 170, 'عبدالستار': 150, 'امتياز': 170, 'خليفة': 100}
+def workers():
+    """العمال الحاليون = بنود الرواتب (wage) الفعّالة في البنود الشهرية الثابتة؛ الاسم والمبلغ قابلان للتعديل."""
+    import recur
+    cur = cur_month()
+    return {(i['party'] or i['name']): float(i['amount']) for i in recur.items() if i['cat'] == 'wage' and i['kind'] == 'out' and float(i['amount']) > 0 and (not i.get('end') or i['end'] >= cur)}
 PDEF = dict(collection=1.0, increase=0.0, inc_start='2027-02', n_members=8, commit=525.0,
-            gas=125.0, gas_end='2027-05', grass=222.5, water=135.0, rent=0.0, rent_start='2027-04',
-            workers=list(WORKERS), wage_cut=0.0, change_start='2027-02',
+            gas=125.0, gas_end='2027-06', grass=222.5, water=135.0, rent=0.0, rent_start='2027-04',
+            workers=list(workers()), wage_cut=0.0, change_start='2027-02',
             mom=100.0, mg=100.0, mg_end='2030-08', jam=400.0, jam_end='2028-12', elec=135.0, farm=82.4, alloc=70.0,
             extra_in=0.0, extra_out=0.0, horizon='2030-12')
 
@@ -159,7 +165,7 @@ def project(p, start, bank0, free0):
         gas = p['gas'] if ym <= p['gas_end'] else 0
         rent = p['rent'] if ym >= p['rent_start'] else 0
         inc = members_in + gas + p['grass'] + p['water'] + rent + p['extra_in']
-        sal = sum(WORKERS[w] for w in p['workers']) if chg else sum(WORKERS.values())
+        sal = sum(workers().get(w, 0) for w in p['workers']) if chg else sum(workers().values())
         sal = sal * (1 - p['wage_cut']) if chg else sal
         jam = p['jam'] if ym <= p['jam_end'] else 0; mg = p['mg'] if ym <= p['mg_end'] else 0
         out = sal + p['mom'] + jam + mg + p['elec'] + p['farm'] + p['alloc'] + p['extra_out']
@@ -199,3 +205,26 @@ def start_state(today=None):
 def collection_rate(tx=None):
     st = member_status(); d = st[st.due > 0]
     return float(d.paid.sum() / d.due.sum()) if len(d) else 1.0
+
+
+# ---------- fund ledger (حركة الصندوق)
+def fund_ledger(fund, tx=None, today=None):
+    """كل ما دخل الصندوق وخرج منه. pre=True لحركات قبل تاريخ الرصيد الافتتاحي (مشمولة فيه)."""
+    tx = db.txns() if tx is None else tx
+    bd = S('fund_base_date'); base = S('fund_base')
+    d = signed(tx); d = d[d.fund == fund]
+    rows = [dict(date=r.tdate, ym=r.tdate[:7], key=r.category, cat=cat_label(r.category), party=(r.party or r.member or ''), note=(r.note or ''), eff=float(r.eff), kind='txn', pre=r.tdate < bd)
+            for r in d.itertuples()]
+    alloc = {'home': S('home_alloc'), 'charity': S('charity_alloc'), 'farm': -(S('home_alloc') + S('charity_alloc'))}.get(fund)
+    if alloc:
+        for ym in months_between(bd[:7], cur_month(today)):
+            rows.append(dict(date=ym + '-01', ym=ym, key='alloc', cat='تغذية شهرية بين الصناديق', party='', note='', eff=float(alloc), kind='alloc', pre=False))
+    if fund == 'emergency':
+        f = funds(tx, today)
+        if f['covered']:
+            rows.append(dict(date=cur_month(today) + '-01', ym=cur_month(today), key='cover', cat='تغطية عجز المزرعة', party='', note='تُحتسب تلقائياً', eff=-float(f['covered']), kind='cover', pre=False))
+    rows.append(dict(date=bd, ym=bd[:7], key='base', cat='الرصيد الافتتاحي', party='', note='رصيد ' + bd, eff=float(base.get(fund, 0)), kind='base', pre=False))
+    df = pd.DataFrame(rows).sort_values(['date', 'kind'], ascending=[False, True]).reset_index(drop=True)
+    return df
+
+FUND_ORDER = ['projects', 'farm', 'emergency', 'home', 'charity', 'cow']

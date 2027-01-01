@@ -10,10 +10,10 @@ import db
 ROLES = {'admin': 'مدير', 'member': 'عضو', 'viewer': 'مطّلع'}
 OPEN_PATHS = {'/login', '/setup', '/healthz', '/robots.txt', '/assets/style.css'}
 MAX_FAILURES, LOCK_MINUTES, MIN_PASSWORD = 5, 15, 10
-PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>شركة روضان</title>
+PAGE = """<!doctype html><html lang="{{ lang }}" dir="{{ dir }}"><head><meta charset="utf-8"><title>{{ title }}</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <link rel="stylesheet" href="/assets/style.css"></head><body class="signin"><main>
-<h1>شركة روضان</h1><p>{{ intro }}</p>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<h1>{{ title }}</h1><p>{{ intro }}</p>{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
 {% for f in fields %}<label for="{{ f[0] }}">{{ f[1] }}</label>
 <input id="{{ f[0] }}" name="{{ f[0] }}" type="{{ f[2] }}" autocomplete="{{ f[3] }}" required>{% endfor %}
@@ -38,7 +38,11 @@ def check_csrf():
 
 
 def show(fields, intro, button, error=None, code=200):
-    return render_template_string(PAGE, fields=fields, intro=intro, button=button, error=error, csrf=csrf_token()), code
+    import i18n
+    en = i18n.lang() == 'en'
+    t = i18n.tr
+    fields = [(f[0], t(f[1]), *f[2:]) for f in fields]
+    return render_template_string(PAGE, fields=fields, intro=t(intro), button=t(button), error=t(error) if error else error, csrf=csrf_token(), dir='ltr' if en else 'rtl', lang='en' if en else 'ar', title=t('شركة روضان')), code
 
 
 def set_password(uid, password, must_change):
@@ -68,7 +72,7 @@ def admin_only(fn):
     return inner
 
 
-VIEWER_PAGES = {'/', '/funds', '/plan'}
+VIEWER_PAGES = {'/', '/fund', '/funds', '/plan'}
 
 
 def may_open(path):
@@ -107,7 +111,7 @@ def setup(server):
             if tok and hmac.compare_digest(tok, request.args.get('token', '')):
                 return None
             abort(403)
-        if path in OPEN_PATHS:
+        if path in OPEN_PATHS or path.startswith('/lang/'):
             return None
         if not current_user.is_authenticated:
             if request.method == 'GET' and not path.startswith('/_dash') and not path.startswith('/assets'):

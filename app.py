@@ -4,7 +4,7 @@ from dataclasses import asdict
 import dash_mantine_components as dmc
 from dash import ALL, Dash, _dash_renderer, Input, Output, State, ctx, dcc, html, no_update
 from flask_login import current_user
-import auth, db, logic as lg, views
+import auth, db, i18n, logic as lg, views
 from ui import note, omr, page, table
 
 _dash_renderer._set_react_version('19.2.4')   # dash-mantine-components 3 يحتاج React 19
@@ -13,7 +13,7 @@ app = Dash(__name__, title='شركة روضان', update_title=None, suppress_ca
 server = app.server
 auth.setup(server)
 db.init()
-import admin  # noqa: E402  (callbacks تحتاج التطبيق أولاً)
+import admin, actions, fundview  # noqa: E402,F401  (callbacks تحتاج التطبيق أولاً)
 
 THEME = {'primaryColor': 'blue', 'fontFamily': "Tajawal, system-ui, -apple-system, 'Segoe UI', sans-serif", 'defaultRadius': 'sm'}
 
@@ -30,32 +30,73 @@ def layout():
     role = current_user.role
     link = lambda p, t: dcc.Link(t, href=p, className='nav', id={'type': 'nav', 'p': p})
     main = nav_links(role)
-    phone = [('/', 'الرئيسية'), ('/members', 'المساهمات'), ('/funds', 'الصناديق'), ('/plan', 'التصور')] if role != 'viewer' else [('/', 'الرئيسية'), ('/funds', 'الصناديق'), ('/plan', 'التصور')]
+    phone = [('/', '🏠|الرئيسية'), ('/members', '👥|المساهمات'), ('/fund', '🗂️|الصناديق'), ('/actions', '✅|الإجراءات'), ('/plan', '🔮|التصور')] if role != 'viewer' else [('/', '🏠|الرئيسية'), ('/fund', '🗂️|الصناديق'), ('/plan', '🔮|التصور')]
     if role == 'admin':
-        phone[1] = ('/admin', 'تحديث')
-    foot = html.Div([html.Div(f'{current_user.username}، {auth.ROLES[role]}'), html.A('تغيير كلمة المرور', href='/password', style={'display': 'block', 'margin': '8px 0', 'color': 'inherit'}),
+        phone[1] = ('/admin', '📝|تحديث')
+    foot = html.Div([html.Div(f'{current_user.username}{", " if i18n.lang() == "en" else "، "}{i18n.tr(auth.ROLES[role])}'), html.A('تغيير كلمة المرور', href='/password', style={'display': 'block', 'margin': '8px 0', 'color': 'inherit'}),
                      html.Form([dcc.Input(type='hidden', name='csrf', value=auth.csrf_token()), html.Button('خروج', type='submit', style={'font': 'inherit', 'padding': '4px 10px'})], method='POST', action='/logout')], className='foot')
     adm = ([dmc.Text('المدير', size='xs', c='dimmed', mt='md', mb=4, mr=10)] + [link(p, v[0]) for p, v in admin.PAGES.items()]) if role == 'admin' else []
     return dmc.MantineProvider(theme=THEME, defaultColorScheme='light', children=[
         dcc.Location(id='url'),
         dmc.AppShell([
             dmc.AppShellHeader(html.Div([dmc.Burger(id='burger', opened=False, hiddenFrom='sm', size='sm', **{'aria-label': 'القائمة'}), dmc.Burger(id='fold', opened=True, visibleFrom='sm', size='sm', **{'aria-label': 'إظهار أو إخفاء القائمة'}),
-                                         dmc.Text('شركة روضان', fw=650), html.Div(id='updated', className='updated'),
+                                         dmc.Text('شركة روضان', fw=650), html.Div(id='updated', className='updated'), html.Div([html.A('ع', href='/lang/ar', className='' if i18n.lang() == 'en' else 'on'), html.A('EN', href='/lang/en', className='on' if i18n.lang() == 'en' else '')], className='langsw'),
                                          dmc.ColorSchemeToggle(lightIcon=html.Span('فاتح'), darkIcon=html.Span('داكن'), color='gray', variant='subtle', w=52, size='lg', style={'fontSize': 13}, **{'aria-label': 'فاتح أو داكن'})], id='top')),
             dmc.AppShellNavbar([*[link(*x) for x in main], *adm, foot], id='nav'),
             dmc.AppShellMain(dcc.Loading(html.Div(id='page'), type='dot', delay_show=400)),
         ], id='shell', header={'height': 52}, padding='md', navbar={'width': 220, 'breakpoint': 'sm', 'collapsed': {'mobile': True, 'desktop': False}}),
-        html.Nav([dcc.Link(t, href=p, id={'type': 'tab', 'p': p}) for p, t in phone], id='tabs', **{'aria-label': 'الصفحات الرئيسية'}),
+        html.Nav([dcc.Link([html.Span(t.split('|')[0], className='ti'), html.Span(t.split('|')[1])], href=p, id={'type': 'tab', 'p': p}) for p, t in phone], id='tabs', **{'aria-label': 'الصفحات الرئيسية'}),
     ])
 
 
-app.layout = layout
+
+def _layout():
+    return i18n.tree(layout())
+
+
+app.layout = _layout
+
+
+def _index(**k):
+    en = i18n.lang() == 'en'
+    return (f'<!DOCTYPE html><html lang="{"en" if en else "ar"}" dir="{"ltr" if en else "rtl"}"><head>{k["metas"]}<title>{i18n.tr("شركة روضان")}</title>{k["favicon"]}{k["css"]}</head>'
+            f'<body>{k["app_entry"]}<footer>{k["config"]}{k["scripts"]}{k["renderer"]}</footer></body></html>')
+
+
+app.interpolate_index = _index
+
+
+@server.route('/lang/<code>')
+def set_lang(code):
+    from flask import redirect, request
+    r = redirect(request.args.get('next') or '/')
+    r.set_cookie('lang', 'en' if code == 'en' else 'ar', max_age=3600 * 24 * 365, samesite='Lax', secure=request.is_secure)
+    return r
+
+
+@server.after_request
+def _translate_json(resp):
+    if i18n.lang() == 'en' and request_path_is_update() and resp.mimetype == 'application/json':
+        try:
+            data = json.loads(resp.get_data(as_text=True))
+            resp.set_data(json.dumps(i18n.walk(data), ensure_ascii=False))
+        except (ValueError, TypeError):
+            pass
+    return resp
+
+
+def request_path_is_update():
+    from flask import request
+    return request.path == '/_dash-update-component'
 
 
 @app.callback(Output('page', 'children'), Output('updated', 'children'), Output({'type': 'nav', 'p': ALL}, 'className'), Output({'type': 'tab', 'p': ALL}, 'className'), Output('burger', 'opened'),
               Input('url', 'pathname'), State({'type': 'nav', 'p': ALL}, 'id'), State({'type': 'tab', 'p': ALL}, 'id'))
 def show(path, navs, tabs):
     path = (path or '/').rstrip('/') or '/'
+    fund_key = None
+    if path.startswith('/fund/'):
+        fund_key, path = path[6:], '/fund'
     on = [('nav on' if n['p'] == path else 'nav') for n in navs], [('on' if n['p'] == path else '') for n in tabs], False
     if not auth.may_open(path):
         return page('غير متاحة لك', 'حسابك لا يفتح هذه الصفحة. اختر صفحة من القائمة.'), '', *on
@@ -65,7 +106,8 @@ def show(path, navs, tabs):
     has = db.has_data()
     if not has and path not in ('/admin/data', '/admin/users'):
         return page('لا توجد بيانات بعد', 'يستطيع المدير استيراد ملف البيانات من «البيانات».' if auth.is_admin() else 'لم يستورد المدير بيانات الشركة بعد.'), '', *on
-    return known[path][1](current_user), (f'محدّث حتى {lg.mlabel(admin.last_month())}' if has else ''), *on
+    body = fundview.page_fund(current_user, fund_key or 'projects') if path == '/fund' else known[path][1](current_user)
+    return body, (f'محدّث حتى {lg.mlabel(admin.last_month())}' if has else ''), *on
 
 
 app.clientside_callback("(phone, desk) => ({width: 220, breakpoint: 'sm', collapsed: {mobile: !phone, desktop: !desk}})", Output('shell', 'navbar'), Input('burger', 'opened'), Input('fold', 'opened'))
