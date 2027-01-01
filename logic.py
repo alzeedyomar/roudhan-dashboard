@@ -16,6 +16,7 @@ CATS = {
  'interest': ('فوائد بنكية', 'in', 'farm', 'دخل تشغيلي'),
  'cow_in': ('بيع أبقار (رأس مال)', 'in', 'cow', 'أبقار'),
  'refund_proj': ('مسترد لصندوق المشاريع', 'in', 'projects', 'مشاريع'),
+ 'invest_in': ('سيولة الجمعية المالية (المستثمر)', 'in', 'projects', 'مشاريع'),
  'pass_in': ('تمرير / أمانة (ليس دخلاً)', 'in', 'farm', 'تمرير'),
  'wage': ('رواتب العمال', 'out', 'farm', 'ثوابت'),
  'mom': ('راتب الوالدة', 'out', 'farm', 'ثوابت'),
@@ -57,8 +58,22 @@ def signed(df):
     d['eff'] = d.apply(lambda r: r['amount'] if r['kind'] == 'in' else -r['amount'], axis=1)
     return d
 
+def y25():
+    return db.get_setting('y2025')
+
+def bank_open(ym, tx):
+    """رصيد الحساب أول الشهر. عند دمج 2025: 2025 يبدأ من رصيد إكسل، و2026 يبدأ من رصيد البنك الفعلي."""
+    y = y25()
+    if y:
+        base_d, base = ('2025-01', y['opening']) if ym < '2026-01' else ('2026-01', S('opening_bank'))
+        prev = tx[(tx.tdate.str[:7] >= base_d) & (tx.tdate.str[:7] < ym)]
+    else:
+        base, prev = S('opening_bank'), tx[tx.tdate.str[:7] < ym]
+    return base + prev[prev.kind == 'in'].amount.sum() - prev[prev.kind == 'out'].amount.sum()
+
 def bank_balance(tx=None):
     tx = db.txns() if tx is None else tx
+    if y25(): tx = tx[tx.tdate >= '2026-01-01']
     return float(S('opening_bank') + tx.loc[tx.kind == 'in', 'amount'].sum() - tx.loc[tx.kind == 'out', 'amount'].sum())
 
 def funds(tx=None, today=None):
@@ -127,8 +142,7 @@ def month_summary(ym, tx=None):
     d = tx[tx.tdate.str[:7] == ym].copy(); d['grp'] = d.category.map(lambda c: CATS[c][3]); d['label'] = d.category.map(cat_label)
     inc = d[(d.kind == 'in') & (d.grp != 'تمرير')]; out = d[(d.kind == 'out') & (d.grp != 'تمرير')]
     pas_in = d[(d.kind == 'in') & (d.grp == 'تمرير')].amount.sum(); pas_out = d[(d.kind == 'out') & (d.grp == 'تمرير')].amount.sum()
-    prev = tx[tx.tdate.str[:7] < ym]
-    open_bal = S('opening_bank') + prev[prev.kind == 'in'].amount.sum() - prev[prev.kind == 'out'].amount.sum()
+    open_bal = bank_open(ym, tx)
     close_bal = open_bal + d[d.kind == 'in'].amount.sum() - d[d.kind == 'out'].amount.sum()
     ops_in = inc[inc.grp == 'دخل تشغيلي'].amount.sum(); ops_out = out[out.grp.isin(['ثوابت', 'مزرعة', 'بيت وخيرية'])].amount.sum()
     return dict(ym=ym, inc=inc.groupby('label').amount.sum().sort_values(ascending=False), out=out.groupby('label').amount.sum().sort_values(ascending=False),
@@ -210,12 +224,28 @@ def collection_rate(tx=None):
 
 # ---------- fund ledger (حركة الصندوق)
 def fund_ledger(fund, tx=None, today=None):
-    """كل ما دخل الصندوق وخرج منه. pre=True لحركات قبل تاريخ الرصيد الافتتاحي (مشمولة فيه)."""
+    """كل ما دخل الصندوق وخرج منه. pre=True لحركات قبل تاريخ الرصيد الافتتاحي (مشمولة فيه).
+    مع دمج 2025 يبدأ السجل من 1 يناير 2025 برصيد إكسل، وتظهر فروق المطابقة كسطور صريحة (xfer / bridge)."""
     tx = db.txns() if tx is None else tx
-    bd = S('fund_base_date'); base = S('fund_base')
+    bd = S('fund_base_date'); base = S('fund_base'); y = y25()
     d = signed(tx); d = d[d.fund == fund]
-    rows = [dict(date=r.tdate, ym=r.tdate[:7], key=r.category, cat=cat_label(r.category), party=(r.party or r.member or ''), note=(r.note or ''), eff=float(r.eff), kind='txn', pre=r.tdate < bd)
+    rows = [dict(date=r.tdate, ym=r.tdate[:7], key=r.category, cat=cat_label(r.category), party=(r.party or r.member or ''), note=(r.note or ''), eff=float(r.eff), kind='txn', pre=(r.tdate < bd) and not y)
             for r in d.itertuples()]
+    if y:
+        bal = {b['month']: b.get(fund, 0.0) for b in y['balances']}
+        prev = y['opening'] if fund == 'home' else 0.0
+        if prev:
+            rows.append(dict(date='2025-01-01', ym='2025-01', key='base', cat='الرصيد الافتتاحي', party='', note='رصيد 1 يناير 2025 (إكسل)', eff=float(prev), kind='base', pre=False))
+        for b in y['balances']:
+            ym = b['month']; e = d[(d.tdate.str[:7] == ym)].eff.sum()
+            x = bal[ym] - prev - e
+            if abs(x) > .0005:
+                rows.append(dict(date=ym + '-28', ym=ym, key='xfer', cat='تحويل بين الصناديق (مطابقة مع إكسل)', party='', note='فرق بين حركات الشهر ورصيد الصندوق في إكسل', eff=float(x), kind='xfer', pre=False))
+            prev = bal[ym]
+        mid = d[(d.tdate >= '2026-01-01') & (d.tdate < bd)].eff.sum()
+        br = float(base.get(fund, 0)) - (prev + mid)
+        if abs(br) > .0005:
+            rows.append(dict(date=bd, ym=bd[:7], key='bridge', cat='فرق مطابقة مع رصيد ' + bd, party='', note='بين رصيد إكسل نهاية 2025 وحركات يناير وفبراير 2026 ورصيد التطبيق الافتتاحي', eff=br, kind='bridge', pre=False))
     alloc = {'home': S('home_alloc'), 'charity': S('charity_alloc'), 'farm': -(S('home_alloc') + S('charity_alloc'))}.get(fund)
     if alloc:
         for ym in months_between(bd[:7], cur_month(today)):
@@ -224,7 +254,10 @@ def fund_ledger(fund, tx=None, today=None):
         f = funds(tx, today)
         if f['covered']:
             rows.append(dict(date=cur_month(today) + '-01', ym=cur_month(today), key='cover', cat='تغطية عجز المزرعة', party='', note='تُحتسب تلقائياً', eff=-float(f['covered']), kind='cover', pre=False))
-    rows.append(dict(date=bd, ym=bd[:7], key='base', cat='الرصيد الافتتاحي', party='', note='رصيد ' + bd, eff=float(base.get(fund, 0)), kind='base', pre=False))
+    if not y:
+        rows.append(dict(date=bd, ym=bd[:7], key='base', cat='الرصيد الافتتاحي', party='', note='رصيد ' + bd, eff=float(base.get(fund, 0)), kind='base', pre=False))
+    if not rows:
+        rows.append(dict(date=bd, ym=bd[:7], key='base', cat='الرصيد الافتتاحي', party='', note='', eff=0.0, kind='base', pre=False))
     df = pd.DataFrame(rows).sort_values(['date', 'kind'], ascending=[False, True]).reset_index(drop=True)
     return df
 

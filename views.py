@@ -85,7 +85,7 @@ def members(user):
 
 
 def summary(user):
-    ms = [m for m in lg.months_between('2026-01', lg.cur_month())][::-1]
+    ms = [m for m in lg.months_between('2025-01' if lg.y25() else '2026-01', lg.cur_month())][::-1]
     return page('الملخص الشهري', 'دخل ومصروف ورصيد حساب الشركة لأي شهر، مع نص جاهز للمشاركة.',
                 dmc.Select(id='s-month', data=[{'value': m, 'label': lg.mlabel(m)} for m in ms], value=ms[1] if len(ms) > 1 else ms[0], allowDeselect=False, w=220, mb='md'),
                 html.Div(id='s-body'))

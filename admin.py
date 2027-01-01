@@ -440,6 +440,8 @@ def data(user):
                 dmc.Checkbox(id='import-sure', label='استبدل كل بيانات الشركة في التطبيق بهذا الملف', mt='sm', checked=not has), html.Div(id='import-out'), helper='حسابات الدخول وسجل التغييرات تبقى كما هي.'),
         section('استيراد سجل 2025', dcc.Upload(id='hist-file', children=html.Div('اختر ملف roudhan_history_2025.json أو أسقطه هنا'), accept='.json', max_size=5_000_000, style={'border': '1px dashed #999', 'borderRadius': 8, 'padding': 24, 'textAlign': 'center', 'cursor': 'pointer'}), html.Div(id='hist-out'),
                 helper='يضيف سجل 2025 (الأرصدة والدخل والخصومات والملاحظات) دون تغيير أي حركة.'),
+        section('دمج 2025 في السجلات', dmc.Text(y25_status(), size='sm', mb=8), dmc.Group([dmc.Button('دمج 2025 الآن', id='y25-go', variant='filled'), dmc.Button('فك الدمج', id='y25-off', variant='default')]), html.Div(id='y25-out'),
+                helper='ينشئ حركات شهرية حقيقية من سجل 2025 المستورد، ويبدأ الصناديق من 1 يناير 2025. لا يغيّر أي حركة 2026 ولا أرصدة الصناديق الحالية. يمكن تكراره أو فكه بأمان.'),
         section('إعادة فتح شهر', dmc.Group([dmc.TextInput(id='open-month', placeholder='2026-12', w=130, **{'aria-label': 'الشهر'}), dmc.TextInput(id='open-reason', placeholder='السبب', w=300, **{'aria-label': 'السبب'}), dmc.Button('أعد الفتح', id='open-save', variant='default')]),
                 html.Div(id='open-out'), helper='الشهر المفتوح يقبل التصحيح. النشر مجدداً يقفله.'),
         section('التذكيرات التلقائية', dmc.Text(f'تيليجرام: {"مفعّل" if ch["telegram"] else "غير مفعّل"} — بريد: {"مفعّل" if ch["email"] else "غير مفعّل"} — رمز الجدولة: {cron}.', size='sm'),
@@ -481,6 +483,28 @@ def import_history(contents):
     db.set_setting('history', h)
     db.log(current_user.username, f'استيراد سجل السنوات السابقة ({", ".join(h)})')
     return note('تم استيراد السجل. افتح «سجل 2025».', 'green')
+
+
+def y25_status():
+    y = lg.y25()
+    if y:
+        n = int(db.q("SELECT COUNT(*) n FROM transactions WHERE source='Excel 2025'").iloc[0, 0])
+        return f'مدمج: {n} حركة من 2025. رصيد نهاية 2025 في إكسل {omr(y["excel_end"], 1)} وبداية 2026 في التطبيق {omr(y["bank_open_2026"], 1)}، الفرق {omr(y["gap"], 1)}.'
+    return 'غير مدمج. سجل 2025 ' + ('مستورد وجاهز للدمج.' if (db.get_setting('history') or {}).get('2025') else 'غير مستورد بعد، استورده أولاً.')
+
+
+@callback(Output('y25-out', 'children'), Input('y25-go', 'n_clicks'), Input('y25-off', 'n_clicks'), prevent_initial_call=True)
+@auth.admin_only
+def y25_apply(go, off):
+    import y2025
+    try:
+        if ctx.triggered_id == 'y25-off':
+            y2025.remove(current_user.username)
+            return note('تم فك دمج 2025. عادت السجلات كما كانت.', 'green')
+        n, meta = y2025.integrate(current_user.username)
+    except (ValueError, AssertionError) as exc:
+        return note(str(exc) or 'تعذّر الدمج، لم يتغير شيء.', 'red')
+    return note(f'تم دمج {n} حركة من 2025. فرق رصيد البنك بين نهاية 2025 وبداية 2026: {omr(meta["gap"], 3)} ر.ع. راجعه في «سجل 2025».', 'green')
 
 
 @callback(Output('open-out', 'children'), Input('open-save', 'n_clicks'), State('open-month', 'value'), State('open-reason', 'value'), prevent_initial_call=True)

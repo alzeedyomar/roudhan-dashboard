@@ -19,8 +19,27 @@ def page_history(user):
         return page('سجل 2025', 'لم يُستورد سجل 2025 بعد. يستطيع المدير رفعه من «البيانات».')
     opts = [{'value': m['month'], 'label': lg.mlabel(m['month'])} for m in rows]
     return page('سجل 2025', 'أرقام 2025 من ملف الإكسل الأصلي: أرصدة الصناديق، الدخل والخصومات، ومساهمات كل عضو، مع ملاحظات كل شهر.',
-                html.Div(id='hist-year'),
+                html.Div(id='hist-year'), recon_section(),
                 section('اختر شهراً', dmc.Select(id='hist-month', data=opts, value=rows[-1]['month'], allowDeselect=False, w=220), html.Div(id='hist-month-body', style={'marginTop': 12})))
+
+
+def recon_section():
+    y = lg.y25()
+    if not y:
+        return section('دمج 2025 في السجلات', dmc.Text('سجل 2025 هنا للاطلاع فقط ولم يُدمج بعد في الحركات وأرصدة الصناديق. يدمجه المدير من «البيانات».', c='dimmed', size='sm'))
+    tx = db.txns(); rows = []
+    for b in y['balances']:
+        ym = b['month']; m = tx[tx.tdate.str[:7] == ym]
+        calc = lg.bank_open(ym, tx) + m[m.kind == 'in'].amount.sum() - m[m.kind == 'out'].amount.sum()
+        ok = abs(calc - b['total']) < .01
+        xf = {f: float(lg.fund_ledger(f).query("kind == 'xfer' and ym == @ym").eff.sum()) for f, _ in FK}
+        rows.append([lg.mlabel(ym), omr(b['total'], 1), omr(calc, 1), '✓' if ok else '✗ ' + omr(calc - b['total'], 1)] + [omr(xf[f], 1) if abs(xf[f]) > .0005 else '—' for f, _ in FK])
+    gap = y['gap']
+    return section('دمج 2025 في السجلات والمطابقة', cards([('رصيد الحساب نهاية 2025 (إكسل)', omr(y['excel_end'], 1), None), ('رصيد بداية 2026 في التطبيق', omr(y['bank_open_2026'], 1), None),
+                   ('فرق غير مفسَّر', omr(gap, 1), 'يحتاج مراجعة مع كشف البنك', 'bad' if abs(gap) > 1 else 'ok')]),
+                   table(['الشهر', 'الحساب في إكسل', 'الحساب من الحركات', 'مطابقة'] + [lb for _, lb in FK], rows, left=1),
+                   dmc.Text('الأعمدة الأخيرة تحويلات بين الصناديق وردت في إكسل دون تفصيل. كل فرق يظهر في حركة الصندوق باسم «تحويل بين الصناديق (مطابقة مع إكسل)».', c='dimmed', size='sm', mt=6),
+                   helper='كل بند من 2025 حركة حقيقية في السجلات والتقارير. مساهمات الأعضاء تبقى في السجل الفردي أدناه.')
 
 
 def _sum_rows(rows):

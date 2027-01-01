@@ -73,6 +73,30 @@ E = {
  # الدخول/الإعداد
  'أنشئ أول مدير. رمز الإعداد في إعدادات الخدمة على Render (SETUP_CODE).': 'Create the first admin. The setup code is in the service settings on Render (SETUP_CODE).', 'سجّل الدخول لمشاهدة حسابات الشركة وصناديقها وخططها.': 'Log in to see the company’s accounts, funds and plans.', 'اسم المستخدم أو كلمة المرور غير صحيح. بعد 5 محاولات خاطئة يتوقف الدخول 15 دقيقة.': 'Wrong username or password. After 5 wrong attempts login stops for 15 minutes.', 'اختر كلمة مرورك الخاصة. ستُغلق جلساتك على الأجهزة الأخرى.': 'Choose your own password. Your sessions on other devices will be closed.', 'بقيت الصفحة مفتوحة طويلاً. ارجع وأعد تحميلها ثم حاول من جديد.': 'The page stayed open too long. Go back, reload it and try again.', 'استخدم {} خانات على الأقل.': 'Use at least {} characters.', 'كلمتا المرور غير متطابقتين.': 'The passwords do not match.', 'اضبط SECRET_KEY قبل التشغيل.': 'Set SECRET_KEY before running.', 'إنشاء أول مدير': 'Create the first admin', 'حُفظت كلمة المرور الجديدة. سجّل الدخول بها.': 'The new password is saved. Log in with it.', 'غيّر كلمة مروره': 'Change their password', 'رمز الإعداد': 'Setup code', 'كلمة المرور الجديدة': 'New password', 'أعد كلمة المرور': 'Repeat password', 'إنشاء المدير': 'Create admin', 'رمز الإعداد غير صحيح.': 'Wrong setup code.', 'اكتب اسم المستخدم.': 'Enter the username.', 'كلمة المرور': 'Password', 'دخول': 'Log in', 'كلمة المرور الحالية': 'Current password', 'كلمة المرور الحالية غير صحيحة.': 'Current password is wrong.',
 }
+E.update({
+ 'خصومات من صندوق البيت': 'Deductions from Home fund', 'خصومات من صندوق المزرعة': 'Deductions from Farm fund', 'اعمال خيرية': 'Charity work', 'تكاليف مشروع المانجو': 'Mango project costs', 'تكاليف مشروع البيت المحمي': 'Greenhouse project costs',
+ 'فاتورة الكهرباء': 'Electricity bill', 'قسط جمعية مالية': 'Financial fund instalment', 'قسط MG وفورد': 'MG and Ford instalments', 'راتب الوالدة': 'Mother salary', 'المستثمر (الجمعية)': 'Investor (financial fund)', 'حشيش': 'Grass', 'إيجار السكن': 'House rent',
+ 'سيولة الجمعية المالية (المستثمر)': 'Financial-fund payout (investor)',
+ 'تحويل بين الصناديق (مطابقة مع إكسل)': 'Transfer between funds (Excel reconciliation)',
+ 'فرق بين حركات الشهر ورصيد الصندوق في إكسل': 'Difference between the month\'s transactions and the fund balance in Excel',
+ 'رصيد 1 يناير 2025 (إكسل)': 'Balance on 1 Jan 2025 (Excel)',
+ 'فرق مطابقة مع رصيد {}': 'Reconciliation difference to balance on {}',
+ 'بين رصيد إكسل نهاية 2025 وحركات يناير وفبراير 2026 ورصيد التطبيق الافتتاحي': 'Between the Excel end-2025 balance, Jan-Feb 2026 transactions and the app opening balance',
+ 'منذ 1 يناير 2025': 'Since 1 Jan 2025', 'تحويلات ومطابقة': 'Transfers and reconciliation', 'فرق إكسل بين الصناديق، مفصّل في الحركات': 'Excel difference between funds, itemised in the movements',
+ 'إكسل 2025: {}': 'Excel 2025: {}', 'إكسل 2025': 'Excel 2025', 'إجمالي مساهمات الأعضاء (السجل الفردي في صفحة سجل 2025)': 'Total member contributions (individual record on the 2025 page)', 'MG + فورد (مجمّع في إكسل 2025)': 'MG + Ford (combined in Excel 2025)',
+ 'دمج 2025 في السجلات': 'Integrate 2025 into the records', 'دمج 2025 الآن': 'Integrate 2025 now', 'فك الدمج': 'Undo integration',
+ 'ينشئ حركات شهرية حقيقية من سجل 2025 المستورد، ويبدأ الصناديق من 1 يناير 2025. لا يغيّر أي حركة 2026 ولا أرصدة الصناديق الحالية. يمكن تكراره أو فكه بأمان.': 'Creates real monthly transactions from the imported 2025 record and starts the funds from 1 Jan 2025. Does not change any 2026 transaction or current fund balance. Safe to repeat or undo.',
+ 'تم فك دمج 2025. عادت السجلات كما كانت.': '2025 integration undone. Records are back as before.',
+ 'استورد سجل 2025 أولاً.': 'Import the 2025 record first.', 'تعذّر الدمج، لم يتغير شيء.': 'Integration failed, nothing changed.',
+ 'تم دمج {} حركة من 2025. فرق رصيد البنك بين نهاية 2025 وبداية 2026: {} ر.ع. راجعه في «سجل 2025».': 'Integrated {} transactions from 2025. Bank balance difference between end 2025 and start 2026: {} OMR. Review it in the "2025 record" page.',
+ 'مدمج: {} حركة من 2025. رصيد نهاية 2025 في إكسل {} وبداية 2026 في التطبيق {}، الفرق {}.': 'Integrated: {} transactions from 2025. Excel end-2025 balance {} and app start-2026 balance {}, difference {}.',
+ 'غير مدمج. سجل 2025 مستورد وجاهز للدمج.': 'Not integrated. The 2025 record is imported and ready to integrate.', 'غير مدمج. سجل 2025 غير مستورد بعد، استورده أولاً.': 'Not integrated. The 2025 record has not been imported yet, import it first.',
+ 'سجل 2025 هنا للاطلاع فقط ولم يُدمج بعد في الحركات وأرصدة الصناديق. يدمجه المدير من «البيانات».': 'The 2025 record here is for reference only and is not yet integrated into the transactions and fund balances. The admin integrates it from "Data".',
+ 'دمج 2025 في السجلات والمطابقة': 'Integration and reconciliation of 2025', 'رصيد الحساب نهاية 2025 (إكسل)': 'Account balance end 2025 (Excel)', 'رصيد بداية 2026 في التطبيق': 'Start-2026 balance in the app', 'فرق غير مفسَّر': 'Unexplained difference', 'يحتاج مراجعة مع كشف البنك': 'Needs review against the bank statement',
+ 'الحساب في إكسل': 'Account in Excel', 'الحساب من الحركات': 'Account from transactions', 'مطابقة': 'Match',
+ 'الأعمدة الأخيرة تحويلات بين الصناديق وردت في إكسل دون تفصيل. كل فرق يظهر في حركة الصندوق باسم «تحويل بين الصناديق (مطابقة مع إكسل)».': 'The last columns are transfers between funds that appear in Excel without detail. Each difference shows in the fund movement as "Transfer between funds (Excel reconciliation)".',
+ 'كل بند من 2025 حركة حقيقية في السجلات والتقارير. مساهمات الأعضاء تبقى في السجل الفردي أدناه.': 'Every 2025 item is a real transaction in the records and reports. Member contributions stay in the individual record below.',
+})
 TPL = []
 EXACT = {}
 for ar_, en_ in E.items():

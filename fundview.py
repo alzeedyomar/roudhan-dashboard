@@ -47,9 +47,14 @@ def pick_cat(fund, clicks, cur):
 def fund_body(fund, period, cats, q):
     df = _ledger(fund, period); f = lg.funds(); bal = f.get(fund, 0.0)
     valid = set(df.key); cats = [c for c in (cats or []) if c in valid]
-    moves = df[~df.kind.isin(['base'])]
+    moves = df[~df.kind.isin(['base', 'xfer', 'bridge'])]
+    adj = df[df.kind.isin(['xfer', 'bridge'])].eff.sum()
     mk = moves[~moves.pre]; inn = mk[mk.eff > 0].eff.sum(); out = -mk[mk.eff < 0].eff.sum()
-    kp = cards([('الرصيد الآن', omr(bal, 1), lg.FUNDS[fund], 'bad' if bal < 0 else ''), ('دخل للصندوق', omr(inn, 1), 'منذ الرصيد الافتتاحي', 'ok'), ('خرج من الصندوق', omr(out, 1), 'منذ الرصيد الافتتاحي', 'bad' if out else ''), ('الصافي', omr(inn - out, 1), 'منذ الرصيد الافتتاحي', 'ok' if inn >= out else 'bad')])
+    since = 'منذ 1 يناير 2025' if lg.y25() else 'منذ الرصيد الافتتاحي'
+    cs = [('الرصيد الآن', omr(bal, 1), lg.FUNDS[fund], 'bad' if bal < 0 else ''), ('دخل للصندوق', omr(inn, 1), since, 'ok'), ('خرج من الصندوق', omr(out, 1), since, 'bad' if out else ''), ('الصافي', omr(inn - out, 1), since, 'ok' if inn >= out else 'bad')]
+    if lg.y25() and period == 'all':
+        cs.append(('تحويلات ومطابقة', omr(adj, 1), 'فرق إكسل بين الصناديق، مفصّل في الحركات'))
+    kp = cards(cs)
     # مصروف شهري حسب البند
     o = moves[moves.eff < 0].copy(); o['v'] = -o.eff
     fig = go.Figure(); months = sorted(o.ym.unique())
