@@ -98,7 +98,7 @@ def support(user):
         dmc.TextInput(id='tf-reason', label='السبب', placeholder='مثال: تغطية رواتب العمال لشهر مارس')], cols={'base': 1, 'sm': 2}),
         dmc.Button('سجّل التحويل', id='tf-save', mt='sm'), html.Div(id='tf-out'),
         helper='لا يُقبل تحويل أكبر من رصيد الصندوق المصدر. «دعم» يبقى مطلوباً سداده ويظهر في الجدول أدناه، و«تحويل نهائي» لا يُسدَّد. كل حركة تظهر في حركة الصندوقين وتُحفظ باسم من سجّلها.') if can else \
-        dmc.Text('تسجيل التحويلات للمدير وأمين الصندوق فقط.', c='dimmed', size='sm', mb='sm')
+        dmc.Text('تسجيل التحويلات للمدير فقط.', c='dimmed', size='sm', mb='sm')
     return page('دعم الصناديق', 'استعمال مال صندوق لدعم مصاريف المزرعة أو البيت عند عدم كفاية رصيدهما، بموافقة مسجَّلة ومسبَّبة، حتى نصل إلى حلول جذرية.',
                 cards([(SHORT[k], omr(f[k], 0), None, 'bad' if f[k] < 0 else '', '/fund/' + k) for k in lg.FUND_ORDER]),
                 form, section('دعم قائم يجب سداده', html.Div(_owed_view(db.transfers()), id='tf-owed')), section('سجل التحويلات', html.Div(_list(can), id='tf-list', className='txs')),

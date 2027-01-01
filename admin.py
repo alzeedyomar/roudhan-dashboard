@@ -399,7 +399,7 @@ def users(user):
     return page('حسابات الدخول', 'المدير وحده ينشئ حساباً. الحساب الجديد يأخذ كلمة مرور أولى تظهر مرة واحدة، ويغيّرها صاحبها عند أول دخول.',
         table(['المستخدم', 'الدور', 'الدخول', ''], rows, left=4),
         section('إضافة حساب أو كلمة مرور أولى جديدة', dmc.SimpleGrid([dmc.TextInput(id='user-name', label='اسم المستخدم'), dmc.Select(id='user-role', allowDeselect=False, label='الدور', value='member',
-                data=[{'value': 'member', 'label': 'عضو: يرى كل الصفحات'}, {'value': 'viewer', 'label': 'مطّلع: الرئيسية والصناديق والتصور فقط'}, {'value': 'treasurer', 'label': 'أمين الصندوق: يرى كل الصفحات ويحوّل دعماً بين الصناديق'}, {'value': 'admin', 'label': 'مدير: يعدّل السجلات'}])], cols={'base': 1, 'sm': 2}),
+                data=[{'value': 'member', 'label': 'عضو: يرى كل الصفحات'}, {'value': 'viewer', 'label': 'مطّلع: الرئيسية والصناديق والتصور فقط'}, {'value': 'admin', 'label': 'مدير: يعدّل السجلات'}])], cols={'base': 1, 'sm': 2}),
                 dmc.Group([dmc.Button('إنشاء أو إعادة ضبط', id='user-save'), dmc.Button('إيقاف الدخول', id='user-off', variant='default')], mt='sm'), html.Div(id='user-out')))
 
 
