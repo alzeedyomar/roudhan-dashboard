@@ -121,6 +121,7 @@ E.update({
  'أمين الصندوق': 'Treasurer', 'أمين الصندوق: يرى كل الصفحات ويحوّل دعماً بين الصناديق': 'Treasurer: sees all pages and moves support between funds',
 })
 E.update({
+ 'من دخل الحساب إلى رصيد المزرعة': 'From account money in to the farm balance',
  'التزام {} · متأخر {} · يحل موعده {}': 'Commitment {} · Overdue {} · Due on {}', 'التزام {} · متأخر {} · حلّ موعده {}': 'Commitment {} · Overdue {} · Was due on {}', 'التزام {} · حلّ موعده {}': 'Commitment {} · Was due on {}',
  '+ دخل / − مصروف': '+ In / − Out', 'لأي دخل أو مصروف غير ثابت. اختر الإشارة: + للدخل و − للمصروف، ثم البند وأضف العضو إن كان سداداً منه (دفعة إضافية تُخفض متأخراته تلقائياً). يجب أن تطابق الإشارة نوع البند. الصندوق يتحدد من البند. اليوم اختياري (الافتراضي تاريخ التحديث).': 'For any non-fixed money in or out. Choose the sign: + for money in and − for money out, then the item, and add the member if it is a payment from them (an extra payment reduces their arrears automatically). The sign must match the item type. The fund is set by the item. The day is optional (default is the update date).',
  'يحل موعده {}': 'Due on {}', 'حلّ موعده {}': 'Was due on {}', 'التزام {} · يحل موعده {}': 'Commitment {} · Due on {}',

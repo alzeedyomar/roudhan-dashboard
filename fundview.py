@@ -19,6 +19,18 @@ def page_fund(user, key='projects'):
                 html.Div(id='fd-body'))
 
 
+def _flow_chart():
+    ff = lg.farm_flow()
+    if ff.empty: return None
+    x = [lg.mlabel(m) for m in ff.ym]
+    fig = go.Figure([go.Bar(x=x, y=ff.inn, name='دخل حساب روضان', marker_color=GREEN), go.Bar(x=x, y=ff.dist, name='وُزّع للصناديق', marker_color=GREY),
+                     go.Bar(x=x, y=ff.out, name='مصروف المزرعة', marker_color=RED), go.Bar(x=x, y=ff.cover, name='دعم الطوارئ', marker_color=ORANGE),
+                     go.Scatter(x=x, y=ff.balance, name='رصيد المزرعة', mode='lines+markers', line=dict(color=BLUE, width=3))])
+    fig.update_layout(barmode='group')
+    return chart(fig, ['الشهر', 'دخل حساب روضان', 'وُزّع للصناديق', 'مصروف المزرعة', 'دعم الطوارئ', 'رصيد المزرعة'],
+                 [[lg.mlabel(r.ym), omr(r.inn, 0), omr(r.dist, 0), omr(r.out, 0), omr(r.cover, 0), omr(r.balance, 0)] for r in ff.itertuples()], height=340, label='من دخل الحساب إلى رصيد المزرعة')
+
+
 def _flow_table():
     ff = lg.farm_flow()
     if ff.empty: return dmc.Text('لا بيانات.', c='dimmed')
@@ -98,7 +110,7 @@ def fund_body(fund, period, cats, q):
             section('حسب البند (اضغط للتصفية)', html.Div(rows, className='bks')) if rows else None,
             section('التحويلات بين الصناديق', table(['التحويل', 'وارد', 'صادر'], [[r.cat, omr(r.i, 1) if r.i else '—', omr(r.o, 1) if r.o else '—'] for r in
                     trf.assign(i=trf.eff.clip(lower=0), o=(-trf.eff).clip(lower=0)).groupby('cat')[['i', 'o']].sum().reset_index().itertuples()], left=0), helper='كل دخل الشركة يدخل صندوق المزرعة أولاً، ومنه يُحوَّل إلى بقية الصناديق.') if len(trf) else None,
-            section('شهرياً: من دخل الحساب إلى رصيد المزرعة', _flow_table(), helper='دخل الحساب − الموزع على الصناديق = المتبقي للمزرعة. منه يُصرف على المزرعة، وإذا نفد يغطي الطوارئ الفرق.') if fund == 'farm' else None,
+            section('شهرياً: من دخل الحساب إلى رصيد المزرعة', html.Div([_flow_chart(), _flow_table()]), helper='دخل الحساب − الموزع على الصناديق = المتبقي للمزرعة. منه يُصرف على المزرعة، وإذا نفد يغطي الطوارئ الفرق.') if fund == 'farm' else None,
             section('دعم الطوارئ للمزرعة شهرياً', _support_table(), helper='كل شهر: رصيد المزرعة قبل الدعم، وما غطّاه صندوق الطوارئ، وما بقي فيه.') if fund == 'emergency' else None,
             section('الحركات', dmc.Text(sub, c='dimmed', size='sm', mb=6), html.Div(items or [dmc.Text('لا حركات.', c='dimmed')], className='txs'),
                     helper='الحركات المعتّمة وقعت قبل تاريخ الرصيد الافتتاحي ومشمولة فيه.')]
